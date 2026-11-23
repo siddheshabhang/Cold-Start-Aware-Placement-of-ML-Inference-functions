@@ -1,0 +1,25 @@
+[package]
+name    = "oci-worker"
+version = "0.1.0"
+edition = "2021"
+
+# ── Native ARM64 target (inside Alpine container) ─────────────────────────────
+# Built by Docker during `docker build`.
+
+[[bin]]
+name = "oci-worker"
+path = "src/main.rs"
+
+[dependencies]
+tract-onnx = { version = "0.21", default-features = false }
+ndarray     = "0.16"
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+base64      = "0.22"
+byteorder   = "1"
+
+[profile.release]
+opt-level     = 3
+lto           = true
+codegen-units = 1
+strip         = "symbols"

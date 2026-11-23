@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Rust build artifacts (hundreds of MB; rebuild via cargo build)
+workers/*/target/
+
+# Go compiled gateway binary (rebuild via `cd gateway && go build -o gateway .`)
+gateway/gateway
+
+# Downloaded ONNX model weights & generated test tensor (recreate via scripts/download_model.py)
+models/*.onnx
+models/smoke_test_input.json
+
+# Generated benchmark logs & plots
+benchmark/results/*.csv
+benchmark/traces/*.csv
+benchmark/plots/*.png
+benchmark/plots/*.pdf
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
