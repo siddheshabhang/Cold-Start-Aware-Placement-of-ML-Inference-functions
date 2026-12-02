@@ -246,39 +246,48 @@ def main() -> None:
     }
 
     configs = [
-        ("containerd_crun", "/usr/bin/crun"),
         ("containerd_runc", None),
+        ("containerd_crun", "/usr/bin/crun"),
     ]
 
     print(f"\n=== GATE 1 CONTAINERD (ctr) COLD-START BENCHMARK (n={args.cold_n}) ===")
+    working_warm_cfg: tuple[str, str | None] | None = None
     for name, runc_bin in configs:
-        trials = []
-        for i in range(args.cold_n):
-            cid = f"gate1-{name}-{os.getpid()}-{i}"
-            trials.append(run_cold_trial(name, runc_bin, cid))
-        summary = {
-            "total_cold_ms": summarize([t["total_cold_ms"] for t in trials]),
-            "runtime_init_ms": summarize([t["runtime_init_ms"] for t in trials]),
-            "model_load_ms": summarize([t["model_load_ms"] for t in trials]),
-            "rss_mb": summarize([t["rss_mb"] for t in trials]),
-            "pss_mb": summarize([t["pss_mb"] for t in trials]),
-        }
-        results["cold_start"][name] = summary
-        tc = summary["total_cold_ms"]
-        ri = summary["runtime_init_ms"]
-        ml = summary["model_load_ms"]
-        rs = summary["rss_mb"]
-        ps = summary["pss_mb"]
-        print(f"  {name:18s} | cold={tc['mean']:6.1f}±{tc['ci95']:4.1f}ms (p50={tc['p50']:6.1f}, p99={tc['p99']:6.1f}) "
-              f"[init={ri['mean']:5.1f} + load={ml['mean']:5.1f}] | RSS={rs['mean']:5.1f}MB PSS={ps['mean']:5.1f}MB")
+        try:
+            trials = []
+            for i in range(args.cold_n):
+                cid = f"gate1-{name}-{os.getpid()}-{i}"
+                trials.append(run_cold_trial(name, runc_bin, cid))
+            summary = {
+                "total_cold_ms": summarize([t["total_cold_ms"] for t in trials]),
+                "runtime_init_ms": summarize([t["runtime_init_ms"] for t in trials]),
+                "model_load_ms": summarize([t["model_load_ms"] for t in trials]),
+                "rss_mb": summarize([t["rss_mb"] for t in trials]),
+                "pss_mb": summarize([t["pss_mb"] for t in trials]),
+            }
+            results["cold_start"][name] = summary
+            if working_warm_cfg is None:
+                working_warm_cfg = (name, runc_bin)
+            tc = summary["total_cold_ms"]
+            ri = summary["runtime_init_ms"]
+            ml = summary["model_load_ms"]
+            rs = summary["rss_mb"]
+            ps = summary["pss_mb"]
+            print(f"  {name:18s} | cold={tc['mean']:6.1f}±{tc['ci95']:4.1f}ms (p50={tc['p50']:6.1f}, p99={tc['p99']:6.1f}) "
+                  f"[init={ri['mean']:5.1f} + load={ml['mean']:5.1f}] | RSS={rs['mean']:5.1f}MB PSS={ps['mean']:5.1f}MB")
+        except Exception as exc:
+            print(f"  {name:18s} | SKIPPED ({exc})")
+            results["cold_start"][name] = {"error": str(exc)}
 
-    print(f"\n=== GATE 1 CONTAINERD WARM INFERENCE (n={args.warm_n}, REAL TENSOR) ===")
-    cid = f"gate1-warm-ctr-{os.getpid()}"
-    wres = run_warm_trials("containerd_crun", "/usr/bin/crun", cid, payload, args.warm_n)
-    results["warm_inference"]["containerd_crun"] = wres
-    im = wres["inference_ms"]
-    print(f"  {'containerd_crun':18s} | infer={im['mean']:6.1f}±{im['ci95']:4.1f}ms (p50={im['p50']:6.1f}, p99={im['p99']:6.1f}) "
-          f"| RSS={wres['rss_mb']:5.1f}MB | class={wres['sample_output']['class_id']}")
+    if working_warm_cfg is not None:
+        wname, wrunc = working_warm_cfg
+        print(f"\n=== GATE 1 CONTAINERD WARM INFERENCE (n={args.warm_n}, REAL TENSOR) ===")
+        cid = f"gate1-warm-ctr-{os.getpid()}"
+        wres = run_warm_trials(wname, wrunc, cid, payload, args.warm_n)
+        results["warm_inference"][wname] = wres
+        im = wres["inference_ms"]
+        print(f"  {wname:18s} | infer={im['mean']:6.1f}±{im['ci95']:4.1f}ms (p50={im['p50']:6.1f}, p99={im['p99']:6.1f}) "
+              f"| RSS={wres['rss_mb']:5.1f}MB | class={wres['sample_output']['class_id']}")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(results, indent=2) + "\n")
