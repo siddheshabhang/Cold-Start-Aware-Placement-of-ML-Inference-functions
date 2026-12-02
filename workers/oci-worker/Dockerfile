@@ -1,19 +1,13 @@
 # ============================================================================
 #  oci-worker/Dockerfile
-#  Multi-stage build → slim Alpine ARM64 image (~30MB compressed).
+#  Multi-stage build → slim Alpine Linux image (~30MB compressed).
 #
-#  Build:
-#    docker build --platform linux/arm64 -t oci-worker:latest \
-#           -f workers/oci-worker/Dockerfile .
-#  Run (smoke-test):
-#    echo '{"mock":true}' | \
-#      docker run --rm -i \
-#        -v "$(pwd)/models:/models:ro" \
-#        oci-worker:latest
+#  Build (native host Linux architecture):
+#    docker build -t oci-worker:latest -f workers/oci-worker/Dockerfile .
 # ============================================================================
 
 # ── Stage 1: Compile the Rust binary inside a Rust/Alpine builder ──────────
-FROM --platform=linux/arm64 rust:alpine AS builder
+FROM rust:alpine AS builder
 
 # musl-dev is required for static linking on Alpine.
 RUN apk add --no-cache musl-dev
@@ -37,7 +31,7 @@ RUN touch build.rs src/main.rs
 RUN cargo build --release
 
 # ── Stage 2: Minimal runtime image ────────────────────────────────────────
-FROM --platform=linux/arm64 alpine:3.21 AS runtime
+FROM alpine:3.21 AS runtime
 
 # No extra packages needed – static musl binary is fully self-contained.
 COPY --from=builder /build/target/release/oci-worker /usr/local/bin/oci-worker

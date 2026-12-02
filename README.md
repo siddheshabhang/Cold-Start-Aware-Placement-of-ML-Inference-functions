@@ -1,180 +1,102 @@
 # Cold-Start-Aware Placement of ML Inference Functions
-## Across WebAssembly and OCI Container Runtimes on ARM64
+## Across WebAssembly and OCI Container Runtimes on Resource-Constrained Linux Nodes
 
-**M.Tech Elective Research Project**
+**M.Tech CSE Project Elective** — Native Linux (`x86_64` / `arm64`) evaluation of WebAssembly (Wasmtime, `.wasm` / precompiled `.cwasm`, `+simd128`) alongside low-level OCI containers (`crun` / `runc` via `containerd`) on the same Linux kernel with cgroups v2 and zero Kubernetes overhead.
 
 ---
 
 ## Project Structure
 
-```
+```text
 Project/
-├── models/                          # ONNX model weights (not in git)
-│   ├── mobilenetv2-int8.onnx        # ~14 MB MobileNetV2 FP32/INT8
-│   └── smoke_test_input.json        # Pre-encoded synthetic test tensor
+├── models/                          # ONNX model weights (gitignored; downloaded via script)
+│   ├── mobilenetv2-int8.onnx        # MobileNetV2 ONNX weights (~14.2 MB)
+│   └── smoke_test_input.json        # Pre-encoded 1x3x224x224 float32 test tensor
 │
-├── workers/
-│   ├── wasm-worker/                 # Module 1A: Rust → wasm32-wasip1
+├── workers/                         # Module 1: Identical Rust tract-onnx inference workers
+│   ├── wasm-worker/                 # Rust → wasm32-wasip1 (Wasmtime, with/without +simd128 & .cwasm)
 │   │   ├── Cargo.toml
-│   │   ├── build.rs                 # Generates ImageNet label table
-│   │   └── src/main.rs
-│   └── oci-worker/                  # Module 1B: Rust → Alpine ARM64
+│   │   ├── build.rs                 # Compile-time ImageNet-1000 label table
+│   │   └── src/main.rs              # One-shot & persistent `--serve` NDJSON daemon
+│   └── oci-worker/                  # Rust → static musl Linux binary packaged in OCI bundle
 │       ├── Cargo.toml
 │       ├── build.rs
 │       ├── Dockerfile
 │       └── src/main.rs
 │
-├── gateway/                         # Module 2: Go HTTP placement router
-│   ├── main.go
-│   ├── ewma.go
-│   ├── router.go
-│   └── go.mod
+├── gateway/                         # Module 2: Pure-Go EWMA placement router & control plane
+│   ├── go.mod
+│   ├── main.go                      # CLI flags (--oci-runtime crun|runc|docker, --wasm-bin .wasm|.cwasm)
+│   ├── ewma.go                      # Sliding-window + EWMA arrival-rate spike detector
+│   ├── ewma_test.go                 # Unit tests
+│   ├── worker.go                    # Warm pools, scale-to-zero reaper, Linux /proc RSS sampler
+│   ├── router.go                    # all-wasm | all-container | hybrid placement policy
+│   └── metrics.go                   # Thread-safe 7-column CSV metrics logger
 │
-├── benchmark/                       # Module 3: Load gen + plotting
-│   ├── load_generator.py
-│   ├── plot_results.py
-│   ├── traces/                      # Azure trace CSVs
-│   └── results/                     # Output CSVs from gateway
+├── benchmark/                       # Module 3: Trace-driven load generator & IEEE plotting suite
+│   ├── generate_trace.py            # Synthetic bursty trace generator
+│   ├── load_generator.py            # Pure-stdlib asyncio HTTP/1.1 trace replayer (--azure-csv, --payload-mode tensor)
+│   ├── run_experiment.py            # Multi-mode orchestrator & summary table
+│   └── plot_results.py              # Publication-ready IEEE plots (300 DPI PNG + PDF)
 │
 ├── scripts/
-│   ├── download_model.py            # One-shot model downloader
-│   └── validate_parity.py           # Cross-runtime output parity checker
+│   ├── setup_vm.sh                  # Ubuntu 24.04 Linux VM bootstrap (crun, runc, containerd, Wasmtime, Rust, Go)
+│   ├── build_linux_workers.sh       # Builds WASM (no-SIMD & +simd128, .wasm/.cwasm), musl OCI bundle, Go gateway
+│   ├── benchmark_gate1.py           # Gate 1 validity suite (cold-start breakdown, +simd128, /proc RSS & PSS, 95% CIs)
+│   ├── download_model.py            # Downloads MobileNetV2 ONNX & generates real smoke tensor
+│   ├── validate_parity.py           # Verifies identical top-1 predictions across WASM & OCI (crun/runc)
+│   └── test_gateway.py              # End-to-end smoke test for Module 2 gateway
 │
 └── README.md
 ```
 
 ---
 
-## Quick Start (copy-paste sequence)
+## Quick Start (Native Linux — Ubuntu 24.04 LTS, cgroups v2)
 
-### Step 0 — Install Prerequisites
-
+### 1. Bootstrap VM & Dependencies
 ```bash
-# 1. Rust toolchain
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-source "$HOME/.cargo/env"
-
-# 2. WASM target for Rust
-rustup target add wasm32-wasip1
-
-# 3. WasmEdge (native macOS ARM64 — no Docker needed for WASM)
-curl -sSf https://raw.githubusercontent.com/WasmEdge/WasmEdge/master/utils/install.sh \
-  | bash -s -- --version 0.14.1
-source "$HOME/.wasmedge/env"
-
-# 4. OrbStack (lightweight Docker replacement, capped at 2.5 GB RAM)
-brew install orbstack
-# Launch OrbStack from Applications, then:
-orb start
-
-# 5. Python deps (plotting only, Module 3)
-pip3 install matplotlib numpy pandas
+chmod +x scripts/setup_vm.sh
+./scripts/setup_vm.sh
 ```
 
-### Step 1 — Download Model
-
+### 2. Build All Workers, OCI Bundles (`crun`/`runc`), and Gateway
 ```bash
-cd ~/Desktop/WASM\ Vs\ Docker/Project
-python3 scripts/download_model.py
+chmod +x scripts/build_linux_workers.sh
+./scripts/build_linux_workers.sh
 ```
 
-### Step 2 — Build WASM Worker
-
+### 3. Verify Parity & Run Gate 1 Validity Benchmarks
 ```bash
-cd workers/wasm-worker
-cargo build --release --target wasm32-wasip1 2>&1 | tail -5
+# Output parity check (real tensor payload, WASM vs crun OCI)
+.venv/bin/python scripts/validate_parity.py --mode file --oci-runtime crun --oci-bundle oci-bundle/oneshot
+
+# Gate 1: Cold-start breakdown (n=30) + Warm inference (+simd128 vs crun, n=50) + /proc RSS & PSS
+sudo .venv/bin/python scripts/benchmark_gate1.py --cold-n 30 --warm-n 50
 ```
 
-**Smoke-test (mock tensor):**
+### 4. Run Gateway & Trace Benchmarks
 ```bash
-cd ~/Desktop/WASM\ Vs\ Docker/Project
-echo '{"mock":true}' | \
-  wasmedge --dir ./models:/models \
-    workers/wasm-worker/target/wasm32-wasip1/release/wasm-worker.wasm
-```
-
-**Expected output:**
-```json
-{"class_id":281,"label":"tabby cat","confidence":0.123,"inference_ms":38.4}
-```
-*(class_id and confidence will vary for mock input — what matters is valid JSON)*
-
-### Step 3 — Build OCI Worker
-
-```bash
-cd ~/Desktop/WASM\ Vs\ Docker/Project
-docker build --platform linux/arm64 \
-  -t oci-worker:latest \
-  -f workers/oci-worker/Dockerfile .
-```
-
-**Smoke-test:**
-```bash
-echo '{"mock":true}' | \
-  docker run --rm -i \
-    --platform linux/arm64 \
-    -v "$(pwd)/models:/models:ro" \
-    oci-worker:latest
-```
-
-### Step 4 — Validate Output Parity
-
-```bash
-python3 scripts/validate_parity.py --mode mock
-```
-
-**Expected output:**
-```
-✅  class_id match: 281 (tabby cat)
-✅  confidence match within 1e-4: Δ=0.00000000
-✅  PARITY PASSED — both workers agree on top-1 class.
+# Start gateway with precompiled .cwasm and native crun OCI runtime
+sudo ./gateway/gateway \
+  --mode=hybrid \
+  --oci-runtime=crun \
+  --oci-bundle=./oci-bundle/serve \
+  --wasm-bin=./workers/wasm-worker/wasm-worker-simd128.cwasm \
+  --idle-timeout=15s
 ```
 
 ---
 
-## Architecture Overview
+## Routing Modes & CSV Schema
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    Load Generator                        │
-│         (Azure trace replay / bursty Poisson)           │
-└───────────────────────┬─────────────────────────────────┘
-                        │ HTTP POST /infer
-                        ▼
-┌─────────────────────────────────────────────────────────┐
-│              Placement Router (Go)                       │
-│    EWMA spike detector → mode: hybrid/wasm/container    │
-│    Scale-to-zero idle timeout simulation                 │
-│    Logs → benchmark/results/metrics.csv                 │
-└───────────┬──────────────────────────┬──────────────────┘
-            │ spike / cold             │ steady / warm
-            ▼                          ▼
-┌───────────────────┐      ┌───────────────────────────┐
-│   WasmEdge WASM   │      │  OCI Container (OrbStack) │
-│  wasm-worker.wasm │      │  oci-worker (Alpine ARM64) │
-│  ~5ms cold start  │      │  ~400ms cold start        │
-│  ~20MB RSS        │      │  ~80MB RSS                │
-└───────────────────┘      └───────────────────────────┘
-```
+| Mode | CLI Flag | Policy |
+|------|----------|--------|
+| All-WASM | `--mode=all-wasm` | Routes all requests to Wasmtime workers |
+| All-Container | `--mode=all-container` | Routes all requests to native OCI (`crun`/`runc`) containers |
+| Hybrid | `--mode=hybrid` | Absorbs spikes & cold starts via WASM; graduates steady warm traffic to OCI |
 
----
-
-## Runtime Routing Modes
-
-| Mode | Flag | Behaviour |
-|------|------|-----------|
-| All-WASM | `--mode=all-wasm` | Every request → WasmEdge |
-| All-Container | `--mode=all-container` | Every request → OCI |
-| Hybrid (default) | `--mode=hybrid` | EWMA spike → WASM; steady → OCI |
-
----
-
-## CSV Log Schema
-
-`benchmark/results/metrics.csv`
-
-```
+**Per-request CSV log schema:**
+```text
 timestamp,mode,runtime_used,is_cold_start,total_latency_ms,inference_latency_ms,worker_rss_mb
-2024-01-15T10:00:00.123Z,hybrid,wasm,true,47.2,41.1,19.8
-2024-01-15T10:00:00.891Z,hybrid,container,false,24.3,18.7,82.1
 ```

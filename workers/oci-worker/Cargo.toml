@@ -3,8 +3,9 @@ name    = "oci-worker"
 version = "0.1.0"
 edition = "2021"
 
-# ── Native ARM64 target (inside Alpine container) ─────────────────────────────
-# Built by Docker during `docker build`.
+# ── Native Linux static musl binary (x86_64 or aarch64) ──────────────────────
+# Built natively via `cargo build --release --target <arch>-unknown-linux-musl`
+# and packaged into an OCI bundle (crun/runc) or Alpine container image.
 
 [[bin]]
 name = "oci-worker"

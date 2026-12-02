@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,13 +29,15 @@ const (
 
 // WorkerConfig holds paths and limits shared by WorkerPool instances.
 type WorkerConfig struct {
-	WasmtimeBin string
-	WasmBinPath string
-	ModelsDir   string
-	OCIImage    string
-	MaxWASM     int
-	MaxOCI      int
-	IdleTimeout time.Duration
+	WasmtimeBin  string
+	WasmBinPath  string
+	ModelsDir    string
+	OCIRuntime   string // "crun", "runc", or "docker"
+	OCIBundleDir string // OCI bundle directory for crun/runc
+	OCIImage     string // Docker image tag (used when OCIRuntime == "docker")
+	MaxWASM      int
+	MaxOCI       int
+	IdleTimeout  time.Duration
 	SpawnTimeout time.Duration
 }
 
@@ -52,17 +55,19 @@ type readyBanner struct {
 	LoadMs float64 `json:"load_ms"`
 }
 
-// Worker represents one persistent warm worker process (Wasmtime or Docker).
+// Worker represents one persistent warm worker process (Wasmtime or OCI container).
 type Worker struct {
 	ID            string
 	Runtime       RuntimeKind
+	OCIRuntime    string
 	ContainerName string
 
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	stdout    *bufio.Reader
-	stderrBuf *bytes.Buffer
-	pid       int
+	cmd          *exec.Cmd
+	stdin        io.WriteCloser
+	stdout       *bufio.Reader
+	stderrBuf    *bytes.Buffer
+	pid          int
+	containerPID int
 
 	mu       sync.Mutex
 	busy     bool
@@ -121,11 +126,18 @@ func (w *Worker) Infer(payload []byte) (WorkerResponse, error) {
 }
 
 // RefreshRSS queries the live memory footprint of this worker outside the hot path.
+// On Linux, both Wasmtime and crun/runc workers are measured identically via /proc/<pid>/smaps_rollup.
 func (w *Worker) RefreshRSS() float64 {
 	var mb float64
 	if w.Runtime == RuntimeWASM {
 		if w.pid <= 0 {
 			return w.RSSMB()
+		}
+		if runtime.GOOS == "linux" {
+			if procMB, ok := readProcRSSMB(w.pid); ok {
+				w.setRSSMB(procMB)
+				return procMB
+			}
 		}
 		out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(w.pid)).Output()
 		if err != nil {
@@ -136,6 +148,25 @@ func (w *Worker) RefreshRSS() float64 {
 			return w.RSSMB()
 		}
 		mb = kb / 1024.0
+	} else if w.OCIRuntime == "crun" || w.OCIRuntime == "runc" {
+		if w.ContainerName == "" {
+			return w.RSSMB()
+		}
+		targetPID := w.containerPID
+		if targetPID <= 0 {
+			targetPID = queryOCIContainerPID(w.OCIRuntime, w.ContainerName)
+			if targetPID > 0 {
+				w.containerPID = targetPID
+			}
+		}
+		if targetPID <= 0 {
+			return w.RSSMB()
+		}
+		if procMB, ok := readProcRSSMB(targetPID); ok {
+			mb = procMB
+		} else {
+			return w.RSSMB()
+		}
 	} else {
 		if w.ContainerName == "" {
 			return w.RSSMB()
@@ -187,10 +218,14 @@ func (w *Worker) Close() {
 	}
 
 	if w.Runtime == RuntimeContainer && w.ContainerName != "" {
-		// Ensure no orphan container remains in OrbStack.
+		// Ensure no orphan container remains.
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(ctx, "docker", "rm", "-f", w.ContainerName).Run()
+		if w.OCIRuntime == "crun" || w.OCIRuntime == "runc" {
+			_ = exec.CommandContext(ctx, w.OCIRuntime, "delete", "-f", w.ContainerName).Run()
+		} else {
+			_ = exec.CommandContext(ctx, "docker", "rm", "-f", w.ContainerName).Run()
+		}
 	}
 }
 
@@ -578,20 +613,34 @@ func (p *WorkerPool) rssSamplerLoop() {
 func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error) {
 	var cmd *exec.Cmd
 	containerName := ""
+	ociRuntime := p.cfg.OCIRuntime
+	if ociRuntime == "" {
+		ociRuntime = "crun"
+	}
 
 	if p.runtime == RuntimeWASM {
-		cmd = exec.Command(
-			p.cfg.WasmtimeBin, "run",
+		args := []string{"run"}
+		if strings.HasSuffix(p.cfg.WasmBinPath, ".cwasm") {
+			args = append(args, "--allow-precompiled")
+		}
+		args = append(args,
 			"--dir", fmt.Sprintf("%s::/models", p.cfg.ModelsDir),
 			"--",
 			p.cfg.WasmBinPath,
 			"--serve",
 		)
+		cmd = exec.Command(p.cfg.WasmtimeBin, args...)
+	} else if ociRuntime == "crun" || ociRuntime == "runc" {
+		containerName = fmt.Sprintf("ml-oci-%d-%s", os.Getpid(), id)
+		cmd = exec.Command(
+			ociRuntime, "run",
+			"--bundle", p.cfg.OCIBundleDir,
+			containerName,
+		)
 	} else {
 		containerName = fmt.Sprintf("ml-oci-%d-%s", os.Getpid(), id)
 		cmd = exec.Command(
 			"docker", "run", "--rm", "-i",
-			"--platform", "linux/arm64",
 			"--name", containerName,
 			"-v", fmt.Sprintf("%s:/models:ro", p.cfg.ModelsDir),
 			p.cfg.OCIImage,
@@ -617,6 +666,7 @@ func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error
 	w := &Worker{
 		ID:            id,
 		Runtime:       p.runtime,
+		OCIRuntime:    ociRuntime,
 		ContainerName: containerName,
 		cmd:           cmd,
 		stdin:         stdin,
@@ -660,6 +710,53 @@ func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error
 		return nil, fmt.Errorf("timeout waiting for worker %s ready: %w (stderr: %s)",
 			id, spawnCtx.Err(), strings.TrimSpace(stderrBuf.String()))
 	}
+}
+
+// readProcRSSMB reads the Rss field (in MB) from Linux /proc/<pid>/smaps_rollup
+// (falling back to /proc/<pid>/status VmRSS if smaps_rollup is unavailable).
+func readProcRSSMB(pid int) (float64, bool) {
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps_rollup", pid)); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "Rss:") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 {
+					if kb, err := strconv.ParseFloat(fields[1], 64); err == nil {
+						return kb / 1024.0, true
+					}
+				}
+			}
+		}
+	}
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid)); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "VmRSS:") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 {
+					if kb, err := strconv.ParseFloat(fields[1], 64); err == nil {
+						return kb / 1024.0, true
+					}
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+// queryOCIContainerPID queries `crun state <id>` or `runc state <id>` for the container's host PID.
+func queryOCIContainerPID(ociRuntime, containerName string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ociRuntime, "state", containerName).Output()
+	if err != nil {
+		return 0
+	}
+	var st struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(out, &st); err != nil {
+		return 0
+	}
+	return st.PID
 }
 
 // parseDockerMemMB parses strings like "45.2MiB / 2.5GiB" or "1.02GiB / 2.5GiB".

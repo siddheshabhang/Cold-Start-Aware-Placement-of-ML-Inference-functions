@@ -30,9 +30,11 @@ func main() {
 		prewarmRate     = flag.Float64("prewarm-rate", 1.5, "Arrival rate (req/s) to trigger async OCI prewarming in hybrid mode")
 		asyncPrewarm    = flag.Bool("async-prewarm", true, "Asynchronously prewarm 1 OCI worker on sustained load in hybrid mode")
 		wasmtimeBin     = flag.String("wasmtime-bin", "wasmtime", "Path to wasmtime executable")
-		wasmBin         = flag.String("wasm-bin", "../workers/wasm-worker/target/wasm32-wasip1/release/wasm-worker.wasm", "Path to compiled wasm-worker.wasm")
+		wasmBin         = flag.String("wasm-bin", "../workers/wasm-worker/target/wasm32-wasip1/release/wasm-worker.wasm", "Path to compiled wasm-worker.wasm or precompiled .cwasm")
 		modelsDir       = flag.String("models-dir", "../models", "Host directory containing mobilenetv2-int8.onnx")
-		ociImage        = flag.String("oci-image", "oci-worker:latest", "OCI container image tag")
+		ociRuntime      = flag.String("oci-runtime", "crun", "OCI runtime backend: crun | runc | docker")
+		ociBundle       = flag.String("oci-bundle", "../oci-bundle/serve", "Path to OCI bundle directory (used by crun/runc)")
+		ociImage        = flag.String("oci-image", "oci-worker:latest", "OCI container image tag (used when --oci-runtime=docker)")
 		csvOut          = flag.String("csv-out", "../benchmark/results/metrics.csv", "Output CSV path for per-request metrics")
 	)
 	flag.Parse()
@@ -56,6 +58,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("Resolve --csv-out: %v", err)
 	}
+	absOCIBundle, err := filepath.Abs(*ociBundle)
+	if err != nil {
+		log.Fatalf("Resolve --oci-bundle: %v", err)
+	}
+
+	switch *ociRuntime {
+	case "crun", "runc", "docker":
+	default:
+		log.Fatalf("Invalid --oci-runtime %q (must be crun, runc, or docker)", *ociRuntime)
+	}
 
 	if _, err := os.Stat(absWasmBin); err != nil {
 		log.Fatalf("WASM binary not found at %s: %v", absWasmBin, err)
@@ -74,6 +86,8 @@ func main() {
 		WasmtimeBin:  *wasmtimeBin,
 		WasmBinPath:  absWasmBin,
 		ModelsDir:    absModelsDir,
+		OCIRuntime:   *ociRuntime,
+		OCIBundleDir: absOCIBundle,
 		OCIImage:     *ociImage,
 		MaxWASM:      *maxWASM,
 		MaxOCI:       *maxOCI,
@@ -138,6 +152,7 @@ func main() {
 	log.Printf("  EWMA Config  : alpha=%.2f  spike-mult=%.2fx  min-rate=%.1f rps  async-prewarm=%v",
 		*ewmaAlpha, *spikeMultiplier, *spikeMinRate, *asyncPrewarm)
 	log.Printf("  WASM Binary  : %s", absWasmBin)
+	log.Printf("  OCI Runtime  : %s (bundle=%s)", *ociRuntime, absOCIBundle)
 	log.Printf("  Models Dir   : %s", absModelsDir)
 	log.Printf("  CSV Output   : %s", absCSVOut)
 	log.Printf("═══════════════════════════════════════════════════════════════")

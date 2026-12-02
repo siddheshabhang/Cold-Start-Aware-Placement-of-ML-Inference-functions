@@ -12,11 +12,21 @@ gateway/gateway
 models/*.onnx
 models/smoke_test_input.json
 
-# Generated benchmark logs & plots
+# Generated benchmark logs, summaries & plots
 benchmark/results/*.csv
+benchmark/results/*.log
+benchmark/results/*.json
 benchmark/traces/*.csv
+benchmark/traces/*.json
 benchmark/plots/*.png
 benchmark/plots/*.pdf
+
+# Precompiled Wasmtime AOT artifacts & local OCI bundles (rebuilt on Linux VM)
+*.cwasm
+oci-bundle/
+
+# Draft manuscript binaries (keep local)
+*.docx
 
 # Python caches
 __pycache__/
