@@ -16,24 +16,27 @@ import (
 func main() {
 	var (
 		port            = flag.Int("port", 8080, "HTTP listen port")
-		modeStr         = flag.String("mode", "hybrid", "Placement mode: all-wasm | all-container | hybrid")
+		modeStr         = flag.String("mode", "hybrid-ewma", "Placement mode: all-wasm | all-container | keep-warm-container | hybrid-no-ewma | hybrid-ewma")
 		idleTimeout     = flag.Duration("idle-timeout", 15*time.Second, "Scale-to-zero idle timeout for warm workers")
 		spawnTimeout    = flag.Duration("spawn-timeout", 30*time.Second, "Max time to wait for a cold worker to become ready")
 		reqTimeout      = flag.Duration("req-timeout", 60*time.Second, "Per-request end-to-end timeout")
 		maxWASM         = flag.Int("max-wasm", 6, "Max concurrent WASM worker instances")
-		maxOCI          = flag.Int("max-oci", 2, "Max concurrent OCI container worker instances")
-		memPressureMB   = flag.Float64("mem-pressure-mb", 1500.0, "Total worker RSS (MB) above which OCI spawns are suppressed")
+		maxOCI          = flag.Int("max-oci", 6, "Max concurrent OCI container worker instances")
+		memBudgetMB     = flag.Float64("mem-budget-mb", 300.0, "Global worker RSS memory cap (MB); triggers LRU eviction of idle workers")
+		memPressureMB   = flag.Float64("mem-pressure-mb", 250.0, "Total worker RSS (MB) above which OCI spawns are suppressed")
 		ewmaAlpha       = flag.Float64("ewma-alpha", 0.2, "EWMA smoothing factor (0 < alpha <= 1)")
 		spikeMultiplier = flag.Float64("spike-multiplier", 1.8, "Instantaneous/EWMA ratio threshold for spike detection")
 		spikeMinRate    = flag.Float64("spike-min-rate", 2.0, "Minimum arrival rate (req/s) to classify as a spike")
 		baselineFloor   = flag.Float64("baseline-floor", 1.0, "Minimum EWMA baseline floor (req/s)")
-		prewarmRate     = flag.Float64("prewarm-rate", 1.5, "Arrival rate (req/s) to trigger async OCI prewarming in hybrid mode")
-		asyncPrewarm    = flag.Bool("async-prewarm", true, "Asynchronously prewarm 1 OCI worker on sustained load in hybrid mode")
+		prewarmRate     = flag.Float64("prewarm-rate", 1.5, "Arrival rate (req/s) to trigger async OCI prewarming in hybrid-ewma mode")
+		asyncPrewarm    = flag.Bool("async-prewarm", true, "Asynchronously prewarm OCI workers in hybrid modes")
 		wasmtimeBin     = flag.String("wasmtime-bin", "wasmtime", "Path to wasmtime executable")
-		wasmBin         = flag.String("wasm-bin", "../workers/wasm-worker/target/wasm32-wasip1/release/wasm-worker.wasm", "Path to compiled wasm-worker.wasm or precompiled .cwasm")
+		wasmBin         = flag.String("wasm-bin", "../workers/wasm-worker/wasm-worker-simd128.cwasm", "Path to compiled wasm-worker.wasm or precompiled .cwasm")
 		modelsDir       = flag.String("models-dir", "../models", "Host directory containing mobilenetv2-int8.onnx")
-		ociRuntime      = flag.String("oci-runtime", "crun", "OCI runtime backend: crun | runc | docker")
+		ociRuntime      = flag.String("oci-runtime", "containerd", "OCI runtime backend: containerd | crun | runc | docker")
 		ociBundle       = flag.String("oci-bundle", "../oci-bundle/serve", "Path to OCI bundle directory (used by crun/runc)")
+		ociBinary       = flag.String("oci-binary", "../oci-bundle/rootfs/usr/local/bin/oci-worker", "Static oci-worker binary path (used by containerd)")
+		ctrImage        = flag.String("ctr-image", "docker.io/library/alpine:3.21", "Base OCI image cached in containerd")
 		ociImage        = flag.String("oci-image", "oci-worker:latest", "OCI container image tag (used when --oci-runtime=docker)")
 		csvOut          = flag.String("csv-out", "../benchmark/results/metrics.csv", "Output CSV path for per-request metrics")
 	)
@@ -41,9 +44,9 @@ func main() {
 
 	mode := PlacementMode(*modeStr)
 	switch mode {
-	case ModeAllWASM, ModeAllContainer, ModeHybrid:
+	case ModeAllWASM, ModeAllContainer, ModeKeepWarmContainer, ModeHybridNoEWMA, ModeHybridEWMA, ModeHybrid:
 	default:
-		log.Fatalf("Invalid --mode %q (must be all-wasm, all-container, or hybrid)", *modeStr)
+		log.Fatalf("Invalid --mode %q (must be all-wasm, all-container, keep-warm-container, hybrid-no-ewma, or hybrid-ewma)", *modeStr)
 	}
 
 	absWasmBin, err := filepath.Abs(*wasmBin)
@@ -62,11 +65,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("Resolve --oci-bundle: %v", err)
 	}
+	absOCIBinary, err := filepath.Abs(*ociBinary)
+	if err != nil {
+		log.Fatalf("Resolve --oci-binary: %v", err)
+	}
 
 	switch *ociRuntime {
-	case "crun", "runc", "docker":
+	case "containerd", "crun", "runc", "docker":
 	default:
-		log.Fatalf("Invalid --oci-runtime %q (must be crun, runc, or docker)", *ociRuntime)
+		log.Fatalf("Invalid --oci-runtime %q (must be containerd, crun, runc, or docker)", *ociRuntime)
 	}
 
 	if _, err := os.Stat(absWasmBin); err != nil {
@@ -82,26 +89,34 @@ func main() {
 	}
 	defer csvLogger.Close()
 
-	workerCfg := WorkerConfig{
+	wasmCfg := WorkerConfig{
 		WasmtimeBin:  *wasmtimeBin,
 		WasmBinPath:  absWasmBin,
 		ModelsDir:    absModelsDir,
 		OCIRuntime:   *ociRuntime,
 		OCIBundleDir: absOCIBundle,
+		OCIBinary:    absOCIBinary,
+		CTRBaseImage: *ctrImage,
 		OCIImage:     *ociImage,
 		MaxWASM:      *maxWASM,
 		MaxOCI:       *maxOCI,
 		IdleTimeout:  *idleTimeout,
 		SpawnTimeout: *spawnTimeout,
 	}
+	ociCfg := wasmCfg
+	if mode == ModeKeepWarmContainer {
+		// Keep-warm baseline: never reap idle containers on timeout; only LRU-evict under --mem-budget-mb.
+		ociCfg.IdleTimeout = 0
+	}
 
 	ewma := NewEWMADetector(*ewmaAlpha, *spikeMultiplier, *spikeMinRate, *baselineFloor)
-	wasmPool := NewWorkerPool(RuntimeWASM, workerCfg, *maxWASM)
-	ociPool := NewWorkerPool(RuntimeContainer, workerCfg, *maxOCI)
+	wasmPool := NewWorkerPool(RuntimeWASM, wasmCfg, *maxWASM)
+	ociPool := NewWorkerPool(RuntimeContainer, ociCfg, *maxOCI)
 
 	router := NewRouter(
 		RouterConfig{
 			Mode:          mode,
+			MemBudgetMB:   *memBudgetMB,
 			MemPressureMB: *memPressureMB,
 			PrewarmRate:   *prewarmRate,
 			AsyncPrewarm:  *asyncPrewarm,

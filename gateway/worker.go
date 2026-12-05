@@ -32,8 +32,10 @@ type WorkerConfig struct {
 	WasmtimeBin  string
 	WasmBinPath  string
 	ModelsDir    string
-	OCIRuntime   string // "crun", "runc", or "docker"
+	OCIRuntime   string // "containerd", "crun", "runc", or "docker"
 	OCIBundleDir string // OCI bundle directory for crun/runc
+	OCIBinary    string // Static oci-worker binary path (used by containerd)
+	CTRBaseImage string // Base OCI image cached in containerd (default alpine:3.21)
 	OCIImage     string // Docker image tag (used when OCIRuntime == "docker")
 	MaxWASM      int
 	MaxOCI       int
@@ -58,6 +60,7 @@ type readyBanner struct {
 // Worker represents one persistent warm worker process (Wasmtime or OCI container).
 type Worker struct {
 	ID            string
+	FunctionID    string
 	Runtime       RuntimeKind
 	OCIRuntime    string
 	ContainerName string
@@ -148,13 +151,17 @@ func (w *Worker) RefreshRSS() float64 {
 			return w.RSSMB()
 		}
 		mb = kb / 1024.0
-	} else if w.OCIRuntime == "crun" || w.OCIRuntime == "runc" {
+	} else if w.OCIRuntime == "crun" || w.OCIRuntime == "runc" || w.OCIRuntime == "containerd" {
 		if w.ContainerName == "" {
 			return w.RSSMB()
 		}
 		targetPID := w.containerPID
 		if targetPID <= 0 {
-			targetPID = queryOCIContainerPID(w.OCIRuntime, w.ContainerName)
+			if w.OCIRuntime == "containerd" {
+				targetPID = queryCTRTaskPID(w.ContainerName)
+			} else {
+				targetPID = queryOCIContainerPID(w.OCIRuntime, w.ContainerName)
+			}
 			if targetPID > 0 {
 				w.containerPID = targetPID
 			}
@@ -223,6 +230,10 @@ func (w *Worker) Close() {
 		defer cancel()
 		if w.OCIRuntime == "crun" || w.OCIRuntime == "runc" {
 			_ = exec.CommandContext(ctx, w.OCIRuntime, "delete", "-f", w.ContainerName).Run()
+		} else if w.OCIRuntime == "containerd" {
+			_ = exec.CommandContext(ctx, "ctr", "tasks", "kill", "-s", "SIGKILL", w.ContainerName).Run()
+			_ = exec.CommandContext(ctx, "ctr", "tasks", "delete", "-f", w.ContainerName).Run()
+			_ = exec.CommandContext(ctx, "ctr", "containers", "rm", w.ContainerName).Run()
 		} else {
 			_ = exec.CommandContext(ctx, "docker", "rm", "-f", w.ContainerName).Run()
 		}
@@ -256,9 +267,9 @@ type PoolStats struct {
 }
 
 func NewWorkerPool(runtime RuntimeKind, cfg WorkerConfig, maxInstances int) *WorkerPool {
-	fallback := 28.0
+	fallback := 74.0
 	if runtime == RuntimeContainer {
-		fallback = 45.0
+		fallback = 24.0
 	}
 	p := &WorkerPool{
 		runtime:      runtime,
@@ -326,12 +337,66 @@ func (p *WorkerPool) CanSpawn() bool {
 	return len(p.workers)+p.spawning < p.maxInstances
 }
 
-// TryAcquireWarm grabs an idle warm worker immediately without blocking or spawning.
-func (p *WorkerPool) TryAcquireWarm() *Worker {
+// ActiveOrSpawningFor returns how many workers exist for fnID (or are booting).
+func (p *WorkerPool) ActiveOrSpawningFor(fnID string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.spawning
+	for _, w := range p.workers {
+		if w.FunctionID == fnID {
+			n++
+		}
+	}
+	return n
+}
+
+// EvictOldestIdle removes and closes the least-recently-used idle worker.
+// Returns true if a worker was evicted.
+func (p *WorkerPool) EvictOldestIdle() bool {
+	p.mu.Lock()
+	victim := p.findOldestIdleLocked("")
+	if victim == nil {
+		p.mu.Unlock()
+		return false
+	}
+	p.removeWorkerLocked(victim)
+	p.broadcastLocked()
+	p.mu.Unlock()
+	log.Printf("[lru] Evicting idle %s worker %s (fn=%s, rss=%.1fMB)",
+		victim.Runtime, victim.ID, victim.FunctionID, victim.RSSMB())
+	go victim.Close()
+	return true
+}
+
+func (p *WorkerPool) findOldestIdleLocked(excludeFn string) *Worker {
+	var oldest *Worker
+	for _, w := range p.workers {
+		if excludeFn != "" && w.FunctionID == excludeFn {
+			continue
+		}
+		w.mu.Lock()
+		idle := !w.busy && !w.dead
+		lu := w.lastUsed
+		w.mu.Unlock()
+		if !idle {
+			continue
+		}
+		if oldest == nil || lu.Before(oldest.lastUsed) {
+			oldest = w
+		}
+	}
+	return oldest
+}
+
+// TryAcquireWarm grabs an idle warm worker matching fnID immediately without blocking or spawning.
+func (p *WorkerPool) TryAcquireWarm(fnID string) *Worker {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	for _, w := range p.workers {
+		if w.FunctionID != fnID {
+			continue
+		}
 		w.mu.Lock()
 		if !w.busy && !w.dead {
 			w.busy = true
@@ -343,14 +408,17 @@ func (p *WorkerPool) TryAcquireWarm() *Worker {
 	return nil
 }
 
-// AcquireOrSpawn returns a warm worker if available, spawns a new cold worker if
-// capacity permits, or waits for a busy worker to become free.
-func (p *WorkerPool) AcquireOrSpawn(ctx context.Context) (*Worker, bool, error) {
+// AcquireOrSpawn returns a warm worker for fnID if available, spawns a new cold worker
+// (LRU-evicting an idle worker from another function if at maxInstances), or waits.
+func (p *WorkerPool) AcquireOrSpawn(ctx context.Context, fnID string) (*Worker, bool, error) {
 	for {
 		p.mu.Lock()
 
-		// 1. Reuse any idle warm worker.
+		// 1. Reuse any idle warm worker for this exact function.
 		for _, w := range p.workers {
+			if w.FunctionID != fnID {
+				continue
+			}
 			w.mu.Lock()
 			if !w.busy && !w.dead {
 				w.busy = true
@@ -361,14 +429,23 @@ func (p *WorkerPool) AcquireOrSpawn(ctx context.Context) (*Worker, bool, error) 
 			w.mu.Unlock()
 		}
 
-		// 2. Spawn a new worker if below maxInstances cap.
+		// 2. If at capacity, LRU-evict an idle worker belonging to another function.
+		if len(p.workers)+p.spawning >= p.maxInstances {
+			if victim := p.findOldestIdleLocked(fnID); victim != nil {
+				p.removeWorkerLocked(victim)
+				p.broadcastLocked()
+				go victim.Close()
+			}
+		}
+
+		// 3. Spawn a new worker if below maxInstances cap.
 		if len(p.workers)+p.spawning < p.maxInstances {
 			p.spawning++
 			p.seq++
 			id := fmt.Sprintf("%s-%d", p.runtime, p.seq)
 			p.mu.Unlock()
 
-			w, err := p.spawnWorker(ctx, id)
+			w, err := p.spawnWorker(ctx, id, fnID)
 			p.mu.Lock()
 			p.spawning--
 			if err != nil {
@@ -394,7 +471,7 @@ func (p *WorkerPool) AcquireOrSpawn(ctx context.Context) (*Worker, bool, error) 
 			return w, true, nil
 		}
 
-		// 3. Pool is at capacity and all workers are busy — wait for a release.
+		// 4. Pool is at capacity and all workers are busy — wait for a release.
 		waitCh := p.notifyCh
 		p.mu.Unlock()
 
@@ -425,12 +502,28 @@ func (p *WorkerPool) Release(w *Worker, broken bool) {
 	p.mu.Unlock()
 }
 
-// PrewarmAsync starts 1 idle worker in the background if the pool is currently empty.
-func (p *WorkerPool) PrewarmAsync() {
+// PrewarmAsync starts 1 idle worker for fnID in the background if none exists for fnID.
+func (p *WorkerPool) PrewarmAsync(fnID string) {
 	p.mu.Lock()
-	if len(p.workers)+p.spawning > 0 || p.maxInstances <= 0 {
+	if p.maxInstances <= 0 {
 		p.mu.Unlock()
 		return
+	}
+	for _, w := range p.workers {
+		if w.FunctionID == fnID {
+			p.mu.Unlock()
+			return
+		}
+	}
+	if len(p.workers)+p.spawning >= p.maxInstances {
+		if victim := p.findOldestIdleLocked(fnID); victim != nil {
+			p.removeWorkerLocked(victim)
+			p.broadcastLocked()
+			go victim.Close()
+		} else {
+			p.mu.Unlock()
+			return
+		}
 	}
 	p.spawning++
 	p.seq++
@@ -441,8 +534,8 @@ func (p *WorkerPool) PrewarmAsync() {
 		ctx, cancel := context.WithTimeout(context.Background(), p.cfg.SpawnTimeout)
 		defer cancel()
 
-		log.Printf("[prewarm] Asynchronously warming %s worker (%s)...", p.runtime, id)
-		w, err := p.spawnWorker(ctx, id)
+		log.Printf("[prewarm] Asynchronously warming %s worker (%s, fn=%s)...", p.runtime, id, fnID)
+		w, err := p.spawnWorker(ctx, id, fnID)
 
 		p.mu.Lock()
 		p.spawning--
@@ -610,12 +703,12 @@ func (p *WorkerPool) rssSamplerLoop() {
 	}
 }
 
-func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error) {
+func (p *WorkerPool) spawnWorker(ctx context.Context, id, fnID string) (*Worker, error) {
 	var cmd *exec.Cmd
 	containerName := ""
 	ociRuntime := p.cfg.OCIRuntime
 	if ociRuntime == "" {
-		ociRuntime = "crun"
+		ociRuntime = "containerd"
 	}
 
 	if p.runtime == RuntimeWASM {
@@ -630,6 +723,21 @@ func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error
 			"--serve",
 		)
 		cmd = exec.Command(p.cfg.WasmtimeBin, args...)
+	} else if ociRuntime == "containerd" {
+		containerName = fmt.Sprintf("ml-oci-%d-%s", os.Getpid(), id)
+		baseImg := p.cfg.CTRBaseImage
+		if baseImg == "" {
+			baseImg = "docker.io/library/alpine:3.21"
+		}
+		cmd = exec.Command(
+			"ctr", "run", "--rm",
+			"--runtime", "io.containerd.runc.v2",
+			"--mount", fmt.Sprintf("type=bind,src=%s,dst=/models,options=rbind:ro", p.cfg.ModelsDir),
+			"--mount", fmt.Sprintf("type=bind,src=%s,dst=/usr/local/bin/oci-worker,options=rbind:ro", p.cfg.OCIBinary),
+			baseImg,
+			containerName,
+			"/usr/local/bin/oci-worker", "--serve",
+		)
 	} else if ociRuntime == "crun" || ociRuntime == "runc" {
 		containerName = fmt.Sprintf("ml-oci-%d-%s", os.Getpid(), id)
 		cmd = exec.Command(
@@ -665,6 +773,7 @@ func (p *WorkerPool) spawnWorker(ctx context.Context, id string) (*Worker, error
 
 	w := &Worker{
 		ID:            id,
+		FunctionID:    fnID,
 		Runtime:       p.runtime,
 		OCIRuntime:    ociRuntime,
 		ContainerName: containerName,
@@ -740,6 +849,25 @@ func readProcRSSMB(pid int) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// queryCTRTaskPID queries `ctr tasks ls` to find the host PID of a containerd task.
+func queryCTRTaskPID(containerName string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ctr", "tasks", "ls").Output()
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == containerName {
+			if pid, err := strconv.Atoi(fields[1]); err == nil {
+				return pid
+			}
+		}
+	}
+	return 0
 }
 
 // queryOCIContainerPID queries `crun state <id>` or `runc state <id>` for the container's host PID.

@@ -14,16 +14,20 @@ import (
 type PlacementMode string
 
 const (
-	ModeAllWASM      PlacementMode = "all-wasm"
-	ModeAllContainer PlacementMode = "all-container"
-	ModeHybrid       PlacementMode = "hybrid"
+	ModeAllWASM           PlacementMode = "all-wasm"
+	ModeAllContainer      PlacementMode = "all-container"
+	ModeKeepWarmContainer PlacementMode = "keep-warm-container"
+	ModeHybridNoEWMA      PlacementMode = "hybrid-no-ewma"
+	ModeHybridEWMA        PlacementMode = "hybrid-ewma"
+	ModeHybrid            PlacementMode = "hybrid" // alias for hybrid-ewma
 )
 
 // RouterConfig holds placement policy thresholds.
 type RouterConfig struct {
 	Mode          PlacementMode
-	MemPressureMB float64 // Total worker RSS above which new OCI spawns are blocked
-	PrewarmRate   float64 // Minimum req/s in hybrid mode to trigger async OCI prewarm
+	MemBudgetMB   float64 // Hard total worker RSS budget; triggers LRU eviction of idle workers
+	MemPressureMB float64 // Total worker RSS above which new OCI spawns are suppressed
+	PrewarmRate   float64 // Minimum req/s in hybrid-ewma mode to trigger async OCI prewarm
 	AsyncPrewarm  bool
 	ReqTimeout    time.Duration
 }
@@ -61,63 +65,108 @@ func NewRouter(cfg RouterConfig, ewma *EWMADetector, wasmPool, ociPool *WorkerPo
 	}
 }
 
-// selectWorker implements the placement policy for all 3 modes.
-func (r *Router) selectWorker(ctx context.Context, stats EWMAStats) (*Worker, *WorkerPool, bool, error) {
+// enforceMemBudget LRU-evicts idle workers if total RSS across pools exceeds MemBudgetMB.
+func (r *Router) enforceMemBudget(expectedAddMB float64) {
+	if r.cfg.MemBudgetMB <= 0 {
+		return
+	}
+	for i := 0; i < 8; i++ {
+		total := r.wasmPool.Stats().TotalRSSMB + r.ociPool.Stats().TotalRSSMB
+		if total+expectedAddMB <= r.cfg.MemBudgetMB {
+			return
+		}
+		// Prefer evicting heavier idle WASM workers first, then idle OCI workers.
+		if !r.wasmPool.EvictOldestIdle() {
+			if !r.ociPool.EvictOldestIdle() {
+				return
+			}
+		}
+	}
+}
+
+// selectWorker implements the placement policy for all 5 modes.
+func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats) (*Worker, *WorkerPool, bool, error) {
 	switch r.cfg.Mode {
 	case ModeAllWASM:
-		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx)
+		if w := r.wasmPool.TryAcquireWarm(fnID); w != nil {
+			return w, r.wasmPool, false, nil
+		}
+		r.enforceMemBudget(74.0)
+		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
 		return w, r.wasmPool, cold, err
 
-	case ModeAllContainer:
-		w, cold, err := r.ociPool.AcquireOrSpawn(ctx)
+	case ModeAllContainer, ModeKeepWarmContainer:
+		if w := r.ociPool.TryAcquireWarm(fnID); w != nil {
+			return w, r.ociPool, false, nil
+		}
+		r.enforceMemBudget(24.0)
+		w, cold, err := r.ociPool.AcquireOrSpawn(ctx, fnID)
 		return w, r.ociPool, cold, err
 
-	case ModeHybrid:
+	case ModeHybridNoEWMA:
+		// Ablation baseline (no EWMA spike detector):
+		//   1. Warm OCI for fnID if immediately free
+		//   2. Warm WASM for fnID if immediately free
+		//   3. Cold-start WASM immediately AND unconditionally async-prewarm OCI for fnID
+		if w := r.ociPool.TryAcquireWarm(fnID); w != nil {
+			return w, r.ociPool, false, nil
+		}
+		if w := r.wasmPool.TryAcquireWarm(fnID); w != nil {
+			return w, r.wasmPool, false, nil
+		}
+		if r.cfg.AsyncPrewarm && r.ociPool.ActiveOrSpawningFor(fnID) == 0 {
+			r.enforceMemBudget(24.0)
+			r.ociPool.PrewarmAsync(fnID)
+		}
+		r.enforceMemBudget(74.0)
+		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
+		return w, r.wasmPool, cold, err
+
+	case ModeHybridEWMA, ModeHybrid:
 		wasmStats := r.wasmPool.Stats()
 		ociStats := r.ociPool.Stats()
 		totalRSS := wasmStats.TotalRSSMB + ociStats.TotalRSSMB
 		highMemPressure := r.cfg.MemPressureMB > 0 && totalRSS >= r.cfg.MemPressureMB
 
-		// 1. Fast path: if a warm OCI container is immediately idle and memory is healthy,
-		//    use it for ~3.7x faster steady-state inference with zero cold-start penalty.
+		// 1. Fast path: warm OCI container for fnID (faster warm inference + lower 24MB RSS).
 		if !highMemPressure {
-			if w := r.ociPool.TryAcquireWarm(); w != nil {
+			if w := r.ociPool.TryAcquireWarm(fnID); w != nil {
 				return w, r.ociPool, false, nil
 			}
 		}
 
-		// 2. Cold-start risk / spike / memory-pressure path:
-		//    When a spike hits, memory is tight, or no warm OCI exists yet,
-		//    immediately serve via WASM (~200-350ms cold start vs ~4.6s OCI).
-		if stats.IsSpike || highMemPressure || r.ociPool.ActiveOrSpawning() == 0 {
-			// If traffic is sustained (or starting to build) and memory allows,
-			// asynchronously warm 1 OCI instance in the background so subsequent
-			// steady requests graduate to fast native OCI inference without blocking.
+		// 2. Cold-start / spike / memory-pressure path:
+		//    Absorb cold starts & sudden bursts via faster-starting WASM AOT.
+		//    EWMA's key role: ONLY prewarm an OCI container for fnID when sustained
+		//    arrival rate >= PrewarmRate (avoiding wasted container spawns & LRU churn
+		//    for isolated one-off requests).
+		if stats.IsSpike || highMemPressure || r.ociPool.ActiveOrSpawningFor(fnID) == 0 {
 			if r.cfg.AsyncPrewarm && !highMemPressure &&
-				r.ociPool.ActiveOrSpawning() == 0 &&
+				r.ociPool.ActiveOrSpawningFor(fnID) == 0 &&
 				stats.InstRate >= r.cfg.PrewarmRate {
-				r.ociPool.PrewarmAsync()
+				r.enforceMemBudget(24.0)
+				r.ociPool.PrewarmAsync(fnID)
 			}
-			w, cold, err := r.wasmPool.AcquireOrSpawn(ctx)
+			if w := r.wasmPool.TryAcquireWarm(fnID); w != nil {
+				return w, r.wasmPool, false, nil
+			}
+			r.enforceMemBudget(74.0)
+			w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
 			return w, r.wasmPool, cold, err
 		}
 
-		// 3. Steady-state overflow path (OCI already active/warming, no spike, memory OK):
-		//    Try an idle warm WASM worker first to avoid blocking; otherwise acquire/spawn OCI.
-		if w := r.wasmPool.TryAcquireWarm(); w != nil {
+		// 3. Steady-state overflow path (OCI already active/warming for fnID, no spike):
+		if w := r.wasmPool.TryAcquireWarm(fnID); w != nil {
 			return w, r.wasmPool, false, nil
 		}
 		if r.ociPool.CanSpawn() {
-			w, cold, err := r.ociPool.AcquireOrSpawn(ctx)
+			r.enforceMemBudget(24.0)
+			w, cold, err := r.ociPool.AcquireOrSpawn(ctx, fnID)
 			return w, r.ociPool, cold, err
 		}
-		// Both pools busy; wait on WASM if it has spawn headroom, else wait on OCI.
-		if r.wasmPool.CanSpawn() {
-			w, cold, err := r.wasmPool.AcquireOrSpawn(ctx)
-			return w, r.wasmPool, cold, err
-		}
-		w, cold, err := r.ociPool.AcquireOrSpawn(ctx)
-		return w, r.ociPool, cold, err
+		r.enforceMemBudget(74.0)
+		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
+		return w, r.wasmPool, cold, err
 
 	default:
 		return nil, nil, false, fmt.Errorf("unknown placement mode: %s", r.cfg.Mode)
@@ -141,12 +190,17 @@ func (r *Router) HandleInfer(w http.ResponseWriter, req *http.Request) {
 		body = []byte(`{"mock":true}`)
 	}
 
+	fnID := req.URL.Query().Get("fn")
+	if fnID == "" {
+		fnID = "fn-00"
+	}
+
 	ewmaStats := r.ewma.RecordArrival(arrival)
 
 	ctx, cancel := context.WithTimeout(req.Context(), r.cfg.ReqTimeout)
 	defer cancel()
 
-	worker, pool, isCold, err := r.selectWorker(ctx, ewmaStats)
+	worker, pool, isCold, err := r.selectWorker(ctx, fnID, ewmaStats)
 	if err != nil {
 		log.Printf("[router] worker acquisition failed (mode=%s): %v", r.cfg.Mode, err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusServiceUnavailable)
