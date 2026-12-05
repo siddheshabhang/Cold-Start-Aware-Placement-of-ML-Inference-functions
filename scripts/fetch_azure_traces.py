@@ -25,11 +25,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TRACES_DIR   = PROJECT_ROOT / "benchmark/traces"
 ARCHIVE_PATH = TRACES_DIR / "azurefunctions-dataset2019.tar.xz"
 DAY1_CSV     = TRACES_DIR / "invocations_per_function_md.anon.d01.csv"
-AZURE_URL    = (
-    "https://azurepublicdatasettraces.blob.core.windows.net/"
-    "azurepublicdatasetv2/azurefunctions_dataset2019/"
-    "azurefunctions-dataset2019.tar.xz"
-)
+AZURE_URLS = [
+    "https://github.com/Azure/AzurePublicDataset/releases/download/dataset-functions-2019/azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz",
+    "https://azurecloudpublicdataset2.blob.core.windows.net/azurepublicdatasetv2/azurefunctions_dataset2019/azurefunctions-dataset2019.tar.xz",
+]
 
 
 def download_and_extract_day1() -> Path:
@@ -39,9 +38,17 @@ def download_and_extract_day1() -> Path:
         return DAY1_CSV
 
     if not ARCHIVE_PATH.exists():
-        print(f">>> Downloading official Azure Functions 2019 trace (~145 MB)...")
-        print(f"    URL: {AZURE_URL}")
-        urllib.request.urlretrieve(AZURE_URL, ARCHIVE_PATH)
+        downloaded = False
+        for url in AZURE_URLS:
+            print(f">>> Downloading official Azure Functions 2019 trace (~145 MB)...")
+            print(f"    URL: {url}")
+            res = subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(ARCHIVE_PATH), url])
+            if res.returncode == 0 and ARCHIVE_PATH.exists() and ARCHIVE_PATH.stat().st_size > 1_000_000:
+                downloaded = True
+                break
+            ARCHIVE_PATH.unlink(missing_ok=True)
+        if not downloaded:
+            raise RuntimeError("Failed to download Azure Functions 2019 trace from all mirrors")
         print(f"    Downloaded {ARCHIVE_PATH.stat().st_size / (1024*1024):.1f} MB")
 
     print(">>> Extracting invocations_per_function_md.anon.d01.csv ...")
