@@ -106,9 +106,10 @@ def build_ctr_ort_cmd(cid: str, threads: int) -> list[str]:
         "--mount", "type=bind,src=/usr/bin/python3.12,dst=/usr/bin/python3.12,options=rbind:ro",
         "--mount", "type=bind,src=/usr/lib/python3.12,dst=/usr/lib/python3.12,options=rbind:ro",
         "--mount", "type=bind,src=/usr/lib/x86_64-linux-gnu,dst=/usr/lib/x86_64-linux-gnu,options=rbind:ro",
+        "--env", "PYTHONPATH=/venv/lib/python3.12/site-packages",
         BASE_IMAGE,
         cid,
-        "/venv/bin/python", "/app/serve_ort.py", "--serve", f"--threads={threads}",
+        "/usr/bin/python3.12", "/app/serve_ort.py", "--serve", f"--threads={threads}",
     ]
 
 
