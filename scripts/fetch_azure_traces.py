@@ -61,18 +61,25 @@ def download_and_extract_day1() -> Path:
     return DAY1_CSV
 
 
-def select_real_functions(day1_csv: Path, num_fns: int, start_min: int, window_mins: int) -> list[tuple[str, list[int]]]:
+def select_real_functions(
+    day1_csv: Path,
+    num_fns: int,
+    start_min: int,
+    window_mins: int,
+    min_total: int = 80,
+    max_total: int = 350,
+) -> list[tuple[str, list[int]]]:
     """
     Scan Day 1 Azure CSV and select `num_fns` real HTTP-triggered functions
     with realistic intermittent/bursty activity in [start_min, start_min + window_mins):
-      - active in at least 2 minutes and idle in at least 1 minute (genuine burstiness)
-      - total invocations in window between 4 and 45 (feasible for real ML tensor replay)
+      - active in at least 5 minutes and idle in at least 2 minutes (genuine burstiness)
+      - total invocations in window between `min_total` and `max_total`
+        so 15 functions produce ~2,000-3,000 real requests per run (Item 2).
     """
     selected: list[tuple[str, list[int]]] = []
     with day1_csv.open("r", newline="") as f:
         reader = csv.reader(f)
         header = next(reader)
-        # Columns: HashOwner, HashApp, HashFunction, Trigger, 1, 2, ..., 1440
         col_start = 4 + start_min
         col_end = col_start + window_mins
         if col_end > len(header):
@@ -88,7 +95,7 @@ def select_real_functions(day1_csv: Path, num_fns: int, start_min: int, window_m
             total = sum(counts)
             active_mins = sum(1 for c in counts if c > 0)
             idle_mins = window_mins - active_mins
-            if 4 <= total <= 45 and active_mins >= 2 and idle_mins >= 1:
+            if min_total <= total <= max_total and active_mins >= 5 and idle_mins >= 2:
                 fn_hash = row[2][:8]
                 selected.append((fn_hash, counts))
                 if len(selected) >= num_fns:
@@ -103,7 +110,7 @@ def build_event_schedule(
     functions: list[tuple[str, list[int]]],
     duration_sec: float,
     seed: int,
-    max_events: int = 360,
+    max_events: int = 2200,
 ) -> list[tuple[float, str, str]]:
     """
     Disaggregate per-minute real Azure counts into sub-second arrival timestamps
@@ -145,23 +152,24 @@ def build_event_schedule(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch & slice real Azure Functions 2019 traces")
-    parser.add_argument("--num-fns", type=int, default=15, help="Number of competing functions/models (default: 15)")
+    parser.add_argument("--num-fns", type=int, default=15, help="Number of competing functions (default: 15)")
     parser.add_argument("--start-min", type=int, default=60, help="Start minute in Day 1 trace (default: 60)")
-    parser.add_argument("--window-mins", type=int, default=10, help="Azure trace minutes to slice (default: 10)")
-    parser.add_argument("--duration-sec", type=float, default=180.0, help="Replay duration in seconds (default: 180s = 3 min)")
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 101, 202])
+    parser.add_argument("--window-mins", type=int, default=30, help="Azure trace minutes to slice (default: 30)")
+    parser.add_argument("--duration-sec", type=float, default=600.0, help="Replay duration in seconds (default: 600s = 10 min)")
+    parser.add_argument("--max-events", type=int, default=2000, help="Target max requests per run (default: 2000)")
+    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 101, 202, 303, 404, 505, 606, 707, 808, 909])
     args = parser.parse_args()
 
     day1_csv = download_and_extract_day1()
     functions = select_real_functions(day1_csv, args.num_fns, args.start_min, args.window_mins)
     total_raw = sum(sum(c) for _, c in functions)
-    print(f">>> Selected {len(functions)} real HTTP Azure functions (raw 10-min invocations = {total_raw}):")
+    print(f">>> Selected {len(functions)} real HTTP Azure functions (raw {args.window_mins}-min invocations = {total_raw}):")
     for idx, (h, c) in enumerate(functions[:5]):
-        print(f"    fn-{idx:02d} (hash={h}): counts={c}")
+        print(f"    fn-{idx:02d} (hash={h}): total={sum(c)}, active_mins={sum(1 for x in c if x>0)}/{len(c)}")
     print("    ...")
 
     for seed in args.seeds:
-        events = build_event_schedule(functions, args.duration_sec, seed)
+        events = build_event_schedule(functions, args.duration_sec, seed, max_events=args.max_events)
         out_path = TRACES_DIR / f"azure_real_{args.num_fns}fn_seed{seed}.csv"
         with out_path.open("w", newline="") as f:
             w = csv.writer(f)
@@ -169,7 +177,7 @@ def main() -> None:
             for t, fn_id, phase in events:
                 w.writerow([f"{t:.4f}", fn_id, phase])
         n_burst = sum(1 for _, _, p in events if p == "bursty")
-        print(f"    Wrote {out_path.name}: {len(events)} requests ({n_burst} bursty, {len(events)-n_burst} steady)")
+        print(f"    Wrote {out_path.name}: {len(events)} requests ({n_burst} bursty, {len(events)-n_burst} steady, avg {len(events)/args.duration_sec:.2f} req/s)")
 
 
 if __name__ == "__main__":

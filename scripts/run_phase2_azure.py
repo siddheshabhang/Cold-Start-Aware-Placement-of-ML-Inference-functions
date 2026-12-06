@@ -35,6 +35,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from scipy import stats as scipy_stats
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 GATEWAY_BIN  = PROJECT_ROOT / "gateway/gateway"
 WASM_BIN     = PROJECT_ROOT / "workers/wasm-worker/wasm-worker-simd128.cwasm"
@@ -61,6 +63,7 @@ def percentile(sorted_vals: list[float], p: float) -> float:
 
 
 def mean_ci95(vals: list[float]) -> tuple[float, float]:
+    """Compute sample mean and 95% Student-t confidence half-width (df = n - 1)."""
     n = len(vals)
     if n == 0:
         return 0.0, 0.0
@@ -68,7 +71,24 @@ def mean_ci95(vals: list[float]) -> tuple[float, float]:
     if n == 1:
         return m, 0.0
     s = statistics.stdev(vals)
-    return m, 1.96 * s / math.sqrt(n)
+    t_crit = float(scipy_stats.t.ppf(0.975, df=n - 1))
+    return m, t_crit * s / math.sqrt(n)
+
+
+def collect_versions(wasmtime_bin: str) -> dict[str, str]:
+    versions = {}
+    for name, cmd in [
+        ("wasmtime", [wasmtime_bin, "--version"]),
+        ("crun", ["crun", "--version"]),
+        ("runc", ["runc", "--version"]),
+        ("containerd", ["containerd", "--version"]),
+    ]:
+        try:
+            out = subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT, timeout=5)
+            versions[name] = out.splitlines()[0].strip()
+        except Exception:
+            versions[name] = "unknown"
+    return versions
 
 
 def wait_for_gateway(url: str, timeout_s: float = 15.0) -> None:
@@ -207,6 +227,7 @@ def run_single_trial(
         f"--max-oci={args.max_oci}",
         f"--mem-budget-mb={args.mem_budget_mb}",
         f"--mem-pressure-mb={args.mem_pressure_mb}",
+        f"--prewarm-rate={args.prewarm_rate}",
         f"--csv-out={csv_out}",
     ]
 
@@ -264,18 +285,20 @@ def run_single_trial(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Phase 2 multi-model Azure trace 5-mode benchmark")
+    parser = argparse.ArgumentParser(description="Phase 2 multi-function Azure trace 5-mode benchmark")
     parser.add_argument("--modes", nargs="+", default=MODES)
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 101, 202])
+    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 101, 202, 303, 404, 505, 606, 707, 808, 909])
     parser.add_argument("--num-fns", type=int, default=15)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--oci-runtime", default="containerd", choices=["containerd", "crun", "runc"])
     parser.add_argument("--wasmtime-bin", default=str(Path.home() / ".wasmtime/bin/wasmtime"))
     parser.add_argument("--idle-timeout", default="15s")
-    parser.add_argument("--max-wasm", type=int, default=4)
+    parser.add_argument("--max-wasm", type=int, default=8)
     parser.add_argument("--max-oci", type=int, default=8)
     parser.add_argument("--mem-budget-mb", type=float, default=250.0)
     parser.add_argument("--mem-pressure-mb", type=float, default=210.0)
+    parser.add_argument("--prewarm-rate", type=float, default=1.5)
+    parser.add_argument("--tag", default="", help="Optional output suffix (e.g. mem150, mem400)")
     args = parser.parse_args()
 
     if not GATEWAY_BIN.exists():
@@ -285,11 +308,19 @@ def main() -> None:
         print(f"ERROR: Real tensor payload missing at {TENSOR_FILE}.", file=sys.stderr)
         sys.exit(1)
 
+    versions = collect_versions(args.wasmtime_bin)
+    print("=== SOFTWARE VERSIONS ===")
+    for k, v in versions.items():
+        print(f"  {k:12s}: {v}")
+
+    global RESULTS_DIR
     payload_bytes = json.dumps(json.loads(TENSOR_FILE.read_text()), separators=(",", ":")).encode("utf-8")
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = RESULTS_DIR / args.tag if args.tag else RESULTS_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    RESULTS_DIR = out_dir
 
     all_trials: list[dict] = []
-    print(f"=== PHASE 2 MULTI-MODEL AZURE BENCHMARK (15 fns, mem_budget={args.mem_budget_mb}MB, oci={args.oci_runtime}, REAL TENSOR) ===")
+    print(f"\n=== PHASE 2 MULTI-FUNCTION AZURE BENCHMARK ({args.num_fns} fns, {len(args.seeds)} seeds, mem_budget={args.mem_budget_mb}MB, max_wasm={args.max_wasm}, max_oci={args.max_oci}, prewarm_rate={args.prewarm_rate}, oci={args.oci_runtime}) ===")
     for mode in args.modes:
         for seed in args.seeds:
             trace_csv = TRACES_DIR / f"azure_real_{args.num_fns}fn_seed{seed}.csv"
@@ -300,9 +331,11 @@ def main() -> None:
             all_trials.append(trial)
             time.sleep(2.0)
 
-    # Aggregate across seeds per mode with 95% CI
+    # Aggregate across seeds per mode with exact Student-t 95% CI
+    n_seeds = len(args.seeds)
+    ci_method = f"Student-t (df={n_seeds - 1}, alpha=0.05)"
     aggregated: dict[str, dict] = {}
-    print("\n=== PHASE 2 AGGREGATED RESULTS (MEAN ± 95% CI ACROSS SEEDS) ===")
+    print(f"\n=== PHASE 2 AGGREGATED RESULTS (MEAN ± 95% {ci_method}) ===")
     print(f"{'Mode':20s} | {'p50 (ms)':>14s} | {'p95 (ms)':>14s} | {'p99 (ms)':>14s} | {'Cold %':>11s} | {'Cold p50':>13s} | {'RSS (MB)':>11s}")
     print("-" * 112)
     for mode in args.modes:
@@ -312,7 +345,11 @@ def main() -> None:
             m, ci = mean_ci95([float(t[key]) for t in mt])
             metrics[key] = {"mean": round(m, 2), "ci95": round(ci, 2)}
         metrics["n_seeds"] = len(mt)
+        metrics["ci_method"] = ci_method
         metrics["total_ok_requests"] = sum(t["ok_requests"] for t in mt)
+        metrics["per_seed_p50_ms"] = [t["p50_ms"] for t in mt]
+        metrics["per_seed_p95_ms"] = [t["p95_ms"] for t in mt]
+        metrics["per_seed_p99_ms"] = [t["p99_ms"] for t in mt]
         aggregated[mode] = metrics
         print(
             f"{mode:20s} | {metrics['p50_ms']['mean']:6.1f}±{metrics['p50_ms']['ci95']:5.1f} "
@@ -324,7 +361,13 @@ def main() -> None:
         )
 
     out_path = RESULTS_DIR / "phase2_summary.json"
-    out_path.write_text(json.dumps({"config": vars(args), "trials": all_trials, "aggregated": aggregated}, indent=2) + "\n")
+    out_path.write_text(json.dumps({
+        "versions": versions,
+        "ci_method": ci_method,
+        "config": vars(args),
+        "trials": all_trials,
+        "aggregated": aggregated,
+    }, indent=2) + "\n")
     print(f"\nSaved Phase 2 summary to: {out_path}")
 
 

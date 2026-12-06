@@ -115,9 +115,9 @@ def plot_gate1_figures() -> None:
         ("OCI\n(crun)", g1["warm_inference"]["oci_crun"]["inference_ms"]["mean"], g1["warm_inference"]["oci_crun"]["inference_ms"]["ci95"], g1["warm_inference"]["oci_crun"]["rss_mb"], "#D55E00"),
     ]
     if "native_onnxruntime_1t" in nn:
-        w_items.append(("ORT 1T\n(WASI-NN)", nn["native_onnxruntime_1t"]["inference_ms"]["mean"], nn["native_onnxruntime_1t"]["inference_ms"]["ci95"], nn["native_onnxruntime_1t"]["rss_mb"], "#009E73"))
+        w_items.append(("ORT 1T\n(Native)", nn["native_onnxruntime_1t"]["inference_ms"]["mean"], nn["native_onnxruntime_1t"]["inference_ms"]["ci95"], nn["native_onnxruntime_1t"]["rss_mb"], "#009E73"))
     if "native_onnxruntime_4t" in nn:
-        w_items.append(("ORT 4T\n(WASI-NN)", nn["native_onnxruntime_4t"]["inference_ms"]["mean"], nn["native_onnxruntime_4t"]["inference_ms"]["ci95"], nn["native_onnxruntime_4t"]["rss_mb"], "#006644"))
+        w_items.append(("ORT 4T\n(Native)", nn["native_onnxruntime_4t"]["inference_ms"]["mean"], nn["native_onnxruntime_4t"]["inference_ms"]["ci95"], nn["native_onnxruntime_4t"]["rss_mb"], "#006644"))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.8, 3.6))
     wx = np.arange(len(w_items))

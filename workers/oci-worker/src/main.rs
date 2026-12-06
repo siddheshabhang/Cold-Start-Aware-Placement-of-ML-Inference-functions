@@ -16,9 +16,13 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::time::Instant;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use mimalloc::MiMalloc;
 use ndarray::{s, Array4};
 use serde::{Deserialize, Serialize};
 use tract_onnx::prelude::*;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 include!(concat!(env!("OUT_DIR"), "/imagenet_labels.rs"));
 
