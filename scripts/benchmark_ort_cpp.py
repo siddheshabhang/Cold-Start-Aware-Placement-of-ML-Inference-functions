@@ -17,10 +17,12 @@ import argparse
 import json
 import math
 import os
+import shutil
 import statistics
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 from scipy import stats as scipy_stats
@@ -89,30 +91,41 @@ def summarize(values: list[float]) -> dict:
 
 
 def build_ort_cpp() -> str:
-    ort_ver = "unknown"
-    if not (ORT_DIR / "include" / "onnxruntime_c_api.h").exists():
-        print(">>> Querying GitHub API for latest ONNX Runtime Linux x64 release...")
-        api_out = subprocess.check_output(
-            ["curl", "-fsSL", "-H", "User-Agent: ort-bench",
-             "https://api.github.com/repos/microsoft/onnxruntime/releases/latest"],
-            text=True,
-        )
-        rel = json.loads(api_out)
-        ort_ver = rel.get("tag_name", "latest")
-        url = None
-        for asset in rel.get("assets", []):
-            name = asset.get("name", "")
-            if name.startswith("onnxruntime-linux-x64-") and name.endswith(".tgz") and "gpu" not in name and "rocm" not in name:
-                url = asset["browser_download_url"]
+    ort_ver = "1.19.2"
+    if not (ORT_DIR / "include" / "onnxruntime_c_api.h").exists() or not (ORT_DIR / "lib" / "libonnxruntime.so").exists():
+        shutil.rmtree(ORT_DIR, ignore_errors=True)
+        (ORT_DIR / "include").mkdir(parents=True, exist_ok=True)
+        (ORT_DIR / "lib").mkdir(parents=True, exist_ok=True)
+        nupkg = CPP_DIR / "ort.nupkg"
+        downloaded = False
+        for ver in ("1.20.1", "1.19.2", "1.18.1"):
+            url = f"https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/{ver}/microsoft.ml.onnxruntime.{ver}.nupkg"
+            print(f">>> Downloading official Microsoft ONNX Runtime C/C++ SDK v{ver} from NuGet...")
+            res = subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(nupkg), url])
+            if res.returncode == 0 and nupkg.exists() and nupkg.stat().st_size > 1_000_000:
+                ort_ver = ver
+                downloaded = True
                 break
-        if not url:
-            raise RuntimeError("Could not find onnxruntime-linux-x64-*.tgz in latest GitHub release")
-        tgz = CPP_DIR / "ort.tgz"
-        print(f">>> Downloading {url} ...")
-        subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(tgz), url], check=True)
-        ORT_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["tar", "-xzf", str(tgz), "--strip-components=1", "-C", str(ORT_DIR)], check=True)
-        tgz.unlink(missing_ok=True)
+            nupkg.unlink(missing_ok=True)
+        if not downloaded:
+            raise RuntimeError("Failed to download Microsoft.ML.OnnxRuntime from NuGet")
+
+        print(f">>> Extracting headers and linux-x64 libonnxruntime.so (v{ort_ver})...")
+        with zipfile.ZipFile(nupkg, "r") as zf:
+            for member in zf.namelist():
+                if member.startswith("build/native/include/") and not member.endswith("/"):
+                    dst = ORT_DIR / "include" / Path(member).name
+                    dst.write_bytes(zf.read(member))
+                elif member.startswith("runtimes/linux-x64/native/") and not member.endswith("/"):
+                    dst = ORT_DIR / "lib" / Path(member).name
+                    dst.write_bytes(zf.read(member))
+        nupkg.unlink(missing_ok=True)
+        # Ensure libonnxruntime.so exists (create symlink if versioned .so was extracted)
+        so_path = ORT_DIR / "lib" / "libonnxruntime.so"
+        if not so_path.exists():
+            cands = sorted((ORT_DIR / "lib").glob("libonnxruntime.so*"))
+            if cands:
+                shutil.copy2(cands[0], so_path)
     else:
         ort_ver = "cached"
 
