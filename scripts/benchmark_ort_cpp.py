@@ -29,11 +29,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR   = PROJECT_ROOT / "models"
 TENSOR_FILE  = MODELS_DIR / "smoke_test_input.json"
 CPP_DIR      = PROJECT_ROOT / "workers/ort-cpp-worker"
-ORT_VER      = "1.19.2"
-ORT_DIR      = CPP_DIR / f"onnxruntime-linux-x64-{ORT_VER}"
+ORT_DIR      = CPP_DIR / "ort-sdk"
 CPP_BIN      = CPP_DIR / "ort-cpp-worker"
 OUT_JSON     = PROJECT_ROOT / "benchmark/results/gate1_ort_cpp.json"
 SLIM_IMAGE   = "docker.io/library/debian:bookworm-slim"
+ORT_VER      = "latest"
 
 
 def read_proc_mem_mb(pid: int) -> tuple[float, float]:
@@ -88,14 +88,33 @@ def summarize(values: list[float]) -> dict:
     }
 
 
-def build_ort_cpp() -> None:
-    if not ORT_DIR.exists():
-        tgz = CPP_DIR / f"onnxruntime-linux-x64-{ORT_VER}.tgz"
-        url = f"https://github.com/microsoft/onnxruntime/releases/download/v{ORT_VER}/onnxruntime-linux-x64-{ORT_VER}.tgz"
-        print(f">>> Downloading ONNX Runtime C/C++ v{ORT_VER} library...")
-        subprocess.run(["curl", "-fL", "-o", str(tgz), url], check=True)
-        subprocess.run(["tar", "-xzf", str(tgz), "-C", str(CPP_DIR)], check=True)
+def build_ort_cpp() -> str:
+    ort_ver = "unknown"
+    if not (ORT_DIR / "include" / "onnxruntime_c_api.h").exists():
+        print(">>> Querying GitHub API for latest ONNX Runtime Linux x64 release...")
+        api_out = subprocess.check_output(
+            ["curl", "-fsSL", "-H", "User-Agent: ort-bench",
+             "https://api.github.com/repos/microsoft/onnxruntime/releases/latest"],
+            text=True,
+        )
+        rel = json.loads(api_out)
+        ort_ver = rel.get("tag_name", "latest")
+        url = None
+        for asset in rel.get("assets", []):
+            name = asset.get("name", "")
+            if name.startswith("onnxruntime-linux-x64-") and name.endswith(".tgz") and "gpu" not in name and "rocm" not in name:
+                url = asset["browser_download_url"]
+                break
+        if not url:
+            raise RuntimeError("Could not find onnxruntime-linux-x64-*.tgz in latest GitHub release")
+        tgz = CPP_DIR / "ort.tgz"
+        print(f">>> Downloading {url} ...")
+        subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(tgz), url], check=True)
+        ORT_DIR.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xzf", str(tgz), "--strip-components=1", "-C", str(ORT_DIR)], check=True)
         tgz.unlink(missing_ok=True)
+    else:
+        ort_ver = "cached"
 
     print(">>> Compiling native C++17 ort-cpp-worker...")
     subprocess.run([
@@ -108,6 +127,7 @@ def build_ort_cpp() -> None:
         "-o", str(CPP_BIN),
     ], check=True)
     print(f"    Built {CPP_BIN} ({CPP_BIN.stat().st_size / 1024:.1f} KB)")
+    return ort_ver
 
 
 def ensure_slim_image() -> None:
@@ -220,11 +240,11 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=OUT_JSON)
     args = parser.parse_args()
 
-    build_ort_cpp()
+    ort_ver = build_ort_cpp()
     ensure_slim_image()
     payload = json.dumps(json.loads(TENSOR_FILE.read_text()), separators=(",", ":"))
 
-    results: dict = {"image": SLIM_IMAGE, "ort_version": ORT_VER, "cold_start": {}, "warm_inference": {}}
+    results: dict = {"image": SLIM_IMAGE, "ort_version": ort_ver, "cold_start": {}, "warm_inference": {}}
 
     print(f"\n=== C++ ONNX RUNTIME SLIM CONTAINER COLD START (n={args.cold_n}, {SLIM_IMAGE}) ===")
     trials = [run_cold_trial(f"ortcpp-cold-{os.getpid()}-{i}", threads=1) for i in range(args.cold_n)]

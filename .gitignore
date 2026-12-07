@@ -25,6 +25,7 @@ benchmark/plots/*.pdf
 *.cwasm
 oci-bundle/
 workers/ort-cpp-worker/onnxruntime-linux-*
+workers/ort-cpp-worker/ort-sdk/
 workers/ort-cpp-worker/ort-cpp-worker
 
 # Draft manuscript binaries (keep local)
