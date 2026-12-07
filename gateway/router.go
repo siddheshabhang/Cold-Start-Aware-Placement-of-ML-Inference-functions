@@ -51,6 +51,9 @@ type HTTPInferResponse struct {
 	RuntimeUsed    RuntimeKind `json:"runtime_used"`
 	IsColdStart    bool        `json:"is_cold_start"`
 	WorkerRSSMB    float64     `json:"worker_rss_mb"`
+	LiveWorkers    int         `json:"live_workers"`
+	BusyWorkers    int         `json:"busy_workers"`
+	TotalPoolRSSMB float64     `json:"total_pool_rss_mb"`
 	Mode           string      `json:"mode"`
 	SpikeDetected  bool        `json:"spike_detected"`
 }
@@ -99,7 +102,7 @@ func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats)
 		if w := r.ociPool.TryAcquireWarm(fnID); w != nil {
 			return w, r.ociPool, false, nil
 		}
-		r.enforceMemBudget(24.0)
+		r.enforceMemBudget(r.ociPool.EstimatedWorkerMB())
 		w, cold, err := r.ociPool.AcquireOrSpawn(ctx, fnID)
 		return w, r.ociPool, cold, err
 
@@ -115,10 +118,10 @@ func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats)
 			return w, r.wasmPool, false, nil
 		}
 		if r.cfg.AsyncPrewarm && r.ociPool.ActiveOrSpawningFor(fnID) == 0 {
-			r.enforceMemBudget(24.0)
+			r.enforceMemBudget(r.ociPool.EstimatedWorkerMB())
 			r.ociPool.PrewarmAsync(fnID)
 		}
-		r.enforceMemBudget(74.0)
+		r.enforceMemBudget(r.wasmPool.EstimatedWorkerMB())
 		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
 		return w, r.wasmPool, cold, err
 
@@ -128,7 +131,7 @@ func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats)
 		totalRSS := wasmStats.TotalRSSMB + ociStats.TotalRSSMB
 		highMemPressure := r.cfg.MemPressureMB > 0 && totalRSS >= r.cfg.MemPressureMB
 
-		// 1. Fast path: warm OCI container for fnID (faster warm inference + lower 24MB RSS).
+		// 1. Fast path: warm OCI container for fnID.
 		if !highMemPressure {
 			if w := r.ociPool.TryAcquireWarm(fnID); w != nil {
 				return w, r.ociPool, false, nil
@@ -136,21 +139,17 @@ func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats)
 		}
 
 		// 2. Cold-start / spike / memory-pressure path:
-		//    Absorb cold starts & sudden bursts via faster-starting WASM AOT.
-		//    EWMA's key role: ONLY prewarm an OCI container for fnID when sustained
-		//    arrival rate >= PrewarmRate (avoiding wasted container spawns & LRU churn
-		//    for isolated one-off requests).
 		if stats.IsSpike || highMemPressure || r.ociPool.ActiveOrSpawningFor(fnID) == 0 {
 			if r.cfg.AsyncPrewarm && !highMemPressure &&
 				r.ociPool.ActiveOrSpawningFor(fnID) == 0 &&
 				stats.InstRate >= r.cfg.PrewarmRate {
-				r.enforceMemBudget(24.0)
+				r.enforceMemBudget(r.ociPool.EstimatedWorkerMB())
 				r.ociPool.PrewarmAsync(fnID)
 			}
 			if w := r.wasmPool.TryAcquireWarm(fnID); w != nil {
 				return w, r.wasmPool, false, nil
 			}
-			r.enforceMemBudget(74.0)
+			r.enforceMemBudget(r.wasmPool.EstimatedWorkerMB())
 			w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
 			return w, r.wasmPool, cold, err
 		}
@@ -160,11 +159,11 @@ func (r *Router) selectWorker(ctx context.Context, fnID string, stats EWMAStats)
 			return w, r.wasmPool, false, nil
 		}
 		if r.ociPool.CanSpawn() {
-			r.enforceMemBudget(24.0)
+			r.enforceMemBudget(r.ociPool.EstimatedWorkerMB())
 			w, cold, err := r.ociPool.AcquireOrSpawn(ctx, fnID)
 			return w, r.ociPool, cold, err
 		}
-		r.enforceMemBudget(74.0)
+		r.enforceMemBudget(r.wasmPool.EstimatedWorkerMB())
 		w, cold, err := r.wasmPool.AcquireOrSpawn(ctx, fnID)
 		return w, r.wasmPool, cold, err
 
@@ -217,8 +216,13 @@ func (r *Router) HandleInfer(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Capture RSS outside the latency measurement window.
+	// Capture RSS and live pool counts outside the latency measurement window.
 	rssMB := pool.FallbackRSSMB(worker)
+	wSt := r.wasmPool.Stats()
+	oSt := r.ociPool.Stats()
+	liveWorkers := wSt.Active + oSt.Active
+	busyWorkers := wSt.Busy + oSt.Busy
+	totalPoolRSS := wSt.TotalRSSMB + oSt.TotalRSSMB
 	pool.Release(worker, false)
 
 	// Persist per-request metrics row to CSV.
@@ -231,6 +235,9 @@ func (r *Router) HandleInfer(w http.ResponseWriter, req *http.Request) {
 			TotalLatencyMs:     totalLatencyMs,
 			InferenceLatencyMs: workerResp.InferenceMs,
 			WorkerRSSMB:        rssMB,
+			LiveWorkers:        liveWorkers,
+			BusyWorkers:        busyWorkers,
+			TotalPoolRSSMB:     totalPoolRSS,
 		}); logErr != nil {
 			log.Printf("[metrics] CSV write error: %v", logErr)
 		}
@@ -245,6 +252,9 @@ func (r *Router) HandleInfer(w http.ResponseWriter, req *http.Request) {
 		RuntimeUsed:    worker.Runtime,
 		IsColdStart:    isCold,
 		WorkerRSSMB:    rssMB,
+		LiveWorkers:    liveWorkers,
+		BusyWorkers:    busyWorkers,
+		TotalPoolRSSMB: totalPoolRSS,
 		Mode:           string(r.cfg.Mode),
 		SpikeDetected:  ewmaStats.IsSpike,
 	}

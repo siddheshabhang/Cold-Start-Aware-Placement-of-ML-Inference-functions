@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// MetricRecord matches the exact per-request CSV schema:
-// timestamp,mode,runtime_used,is_cold_start,total_latency_ms,inference_latency_ms,worker_rss_mb
+// MetricRecord matches the per-request CSV schema:
+// timestamp,mode,runtime_used,is_cold_start,total_latency_ms,inference_latency_ms,worker_rss_mb,live_workers,busy_workers,total_pool_rss_mb
 type MetricRecord struct {
 	Timestamp          time.Time
 	Mode               string
@@ -20,6 +20,9 @@ type MetricRecord struct {
 	TotalLatencyMs     float64
 	InferenceLatencyMs float64
 	WorkerRSSMB        float64
+	LiveWorkers        int
+	BusyWorkers        int
+	TotalPoolRSSMB     float64
 }
 
 // CSVLogger writes per-request records thread-safely to disk.
@@ -37,6 +40,9 @@ var csvHeader = []string{
 	"total_latency_ms",
 	"inference_latency_ms",
 	"worker_rss_mb",
+	"live_workers",
+	"busy_workers",
+	"total_pool_rss_mb",
 }
 
 // NewCSVLogger opens (or creates) the CSV file and writes the header if empty.
@@ -88,6 +94,9 @@ func (l *CSVLogger) Log(r MetricRecord) error {
 		fmt.Sprintf("%.3f", r.TotalLatencyMs),
 		fmt.Sprintf("%.3f", r.InferenceLatencyMs),
 		fmt.Sprintf("%.2f", r.WorkerRSSMB),
+		strconv.Itoa(r.LiveWorkers),
+		strconv.Itoa(r.BusyWorkers),
+		fmt.Sprintf("%.2f", r.TotalPoolRSSMB),
 	}
 	if err := l.writer.Write(row); err != nil {
 		return err

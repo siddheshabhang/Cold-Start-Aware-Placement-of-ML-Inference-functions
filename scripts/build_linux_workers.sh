@@ -33,11 +33,17 @@ wasmtime compile wasm-worker-simd128.wasm -o wasm-worker-simd128.cwasm
 cp wasm-worker-simd128.wasm target/wasm32-wasip1/release/wasm-worker.wasm
 cp wasm-worker-simd128.cwasm target/wasm32-wasip1/release/wasm-worker.cwasm
 
-# 3. Build static musl OCI worker natively
-echo ">>> [3/5] Building oci-worker (${MUSL_TARGET})..."
+# 3. Build static musl OCI workers (BOTH mimalloc and default musl allocator for Item 4)
+echo ">>> [3/5] Building oci-worker (${MUSL_TARGET}: mimalloc + default musl)..."
 cd "${PROJECT_DIR}/workers/oci-worker"
 cargo build --release --target "${MUSL_TARGET}"
-OCI_BIN="${PROJECT_DIR}/workers/oci-worker/target/${MUSL_TARGET}/release/oci-worker"
+OCI_BIN_MIMALLOC="${PROJECT_DIR}/workers/oci-worker/target/${MUSL_TARGET}/release/oci-worker"
+cp "${OCI_BIN_MIMALLOC}" "${PROJECT_DIR}/workers/oci-worker/oci-worker-mimalloc"
+
+cargo build --release --no-default-features --target "${MUSL_TARGET}"
+OCI_BIN_MUSL="${PROJECT_DIR}/workers/oci-worker/target/${MUSL_TARGET}/release/oci-worker"
+cp "${OCI_BIN_MUSL}" "${PROJECT_DIR}/workers/oci-worker/oci-worker-musl"
+OCI_BIN="${PROJECT_DIR}/workers/oci-worker/oci-worker-mimalloc"
 
 # 4. Assemble minimal OCI bundle for crun / runc
 echo ">>> [4/5] Assembling OCI bundle at ${PROJECT_DIR}/oci-bundle..."
@@ -52,8 +58,10 @@ mkdir -p "${BUNDLE_ROOT}/rootfs/usr/local/bin" \
          "${BUNDLE_ROOT}/serve" \
          "${BUNDLE_ROOT}/oneshot"
 
-cp "${OCI_BIN}" "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker"
-chmod +x "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker"
+cp "${PROJECT_DIR}/workers/oci-worker/oci-worker-mimalloc" "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker"
+cp "${PROJECT_DIR}/workers/oci-worker/oci-worker-mimalloc" "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker-mimalloc"
+cp "${PROJECT_DIR}/workers/oci-worker/oci-worker-musl"     "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker-musl"
+chmod +x "${BUNDLE_ROOT}/rootfs/usr/local/bin/oci-worker"*
 
 python3 - "${BUNDLE_ROOT}" "${PROJECT_DIR}/models" <<'PYEOF'
 import json

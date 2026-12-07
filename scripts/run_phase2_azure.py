@@ -40,15 +40,17 @@ from scipy import stats as scipy_stats
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 GATEWAY_BIN  = PROJECT_ROOT / "gateway/gateway"
 WASM_BIN     = PROJECT_ROOT / "workers/wasm-worker/wasm-worker-simd128.cwasm"
-OCI_BINARY   = PROJECT_ROOT / "oci-bundle/rootfs/usr/local/bin/oci-worker"
-MODELS_DIR   = PROJECT_ROOT / "models"
-TENSOR_FILE  = MODELS_DIR / "smoke_test_input.json"
-TRACES_DIR   = PROJECT_ROOT / "benchmark/traces"
-RESULTS_DIR  = PROJECT_ROOT / "benchmark/results/phase2"
+OCI_BINARY      = PROJECT_ROOT / "oci-bundle/rootfs/usr/local/bin/oci-worker-mimalloc"
+OCI_BINARY_MUSL = PROJECT_ROOT / "oci-bundle/rootfs/usr/local/bin/oci-worker-musl"
+MODELS_DIR      = PROJECT_ROOT / "models"
+TENSOR_FILE     = MODELS_DIR / "smoke_test_input.json"
+TRACES_DIR      = PROJECT_ROOT / "benchmark/traces"
+RESULTS_DIR     = PROJECT_ROOT / "benchmark/results/phase2"
 
 MODES = [
     "all-wasm",
     "all-container",
+    "all-container-musl",
     "keep-warm-container",
     "hybrid-no-ewma",
     "hybrid-ewma",
@@ -166,6 +168,9 @@ async def send_one_request(
                 "runtime_used": resp.get("runtime_used", ""),
                 "is_cold_start": bool(resp.get("is_cold_start", False)),
                 "worker_rss_mb": float(resp.get("worker_rss_mb", 0.0)),
+                "live_workers": int(resp.get("live_workers", 0)),
+                "busy_workers": int(resp.get("busy_workers", 0)),
+                "total_pool_rss_mb": float(resp.get("total_pool_rss_mb", 0.0)),
             }
         except Exception as exc:
             return {
@@ -213,12 +218,18 @@ def run_single_trial(
     log_out = RESULTS_DIR / f"{mode}_seed{seed}_gateway.log"
     cleanup_orphan_ctr()
 
+    gw_mode = "all-container" if mode == "all-container-musl" else mode
+    oci_bin_path = OCI_BINARY_MUSL if mode == "all-container-musl" else OCI_BINARY
+    if not oci_bin_path.exists():
+        oci_bin_path = PROJECT_ROOT / "oci-bundle/rootfs/usr/local/bin/oci-worker"
+    mem_press = args.mem_pressure_mb if args.mem_pressure_mb > 0 else round(args.mem_budget_mb * 0.85, 1)
+
     gw_cmd = [
         str(GATEWAY_BIN),
         f"--port={args.port}",
-        f"--mode={mode}",
+        f"--mode={gw_mode}",
         f"--oci-runtime={args.oci_runtime}",
-        f"--oci-binary={OCI_BINARY}",
+        f"--oci-binary={oci_bin_path}",
         f"--wasmtime-bin={args.wasmtime_bin}",
         f"--wasm-bin={WASM_BIN}",
         f"--models-dir={MODELS_DIR}",
@@ -226,7 +237,7 @@ def run_single_trial(
         f"--max-wasm={args.max_wasm}",
         f"--max-oci={args.max_oci}",
         f"--mem-budget-mb={args.mem_budget_mb}",
-        f"--mem-pressure-mb={args.mem_pressure_mb}",
+        f"--mem-pressure-mb={mem_press}",
         f"--prewarm-rate={args.prewarm_rate}",
         f"--csv-out={csv_out}",
     ]
@@ -252,6 +263,8 @@ def run_single_trial(
     burst_lat = sorted(r["total_latency_ms"] for r in ok_recs if r["phase"] == "bursty")
     steady_lat = sorted(r["total_latency_ms"] for r in ok_recs if r["phase"] == "steady")
     rss_vals = [r["worker_rss_mb"] for r in ok_recs if r["worker_rss_mb"] > 0]
+    live_vals = [r["live_workers"] for r in ok_recs if r.get("live_workers", 0) > 0]
+    pool_rss_vals = [r["total_pool_rss_mb"] for r in ok_recs if r.get("total_pool_rss_mb", 0) > 0]
     wasm_share = sum(1 for r in ok_recs if r["runtime_used"] == "wasm") / max(1, len(ok_recs)) * 100.0
 
     summary = {
@@ -273,13 +286,17 @@ def run_single_trial(
         "steady_p50_ms": round(percentile(steady_lat, 50), 2),
         "mean_rss_mb": round(statistics.fmean(rss_vals), 2) if rss_vals else 0.0,
         "peak_rss_mb": round(max(rss_vals), 2) if rss_vals else 0.0,
+        "mean_live_workers": round(statistics.fmean(live_vals), 2) if live_vals else 0.0,
+        "max_live_workers": int(max(live_vals)) if live_vals else 0,
+        "mean_pool_rss_mb": round(statistics.fmean(pool_rss_vals), 2) if pool_rss_vals else 0.0,
+        "peak_pool_rss_mb": round(max(pool_rss_vals), 2) if pool_rss_vals else 0.0,
         "wasm_share_pct": round(wasm_share, 1),
     }
     print(
         f"  [{mode:19s} | seed={seed}] ok={summary['ok_requests']}/{summary['total_requests']} "
         f"| p50={summary['p50_ms']:6.1f} p95={summary['p95_ms']:6.1f} p99={summary['p99_ms']:6.1f}ms "
-        f"| cold={summary['cold_rate_pct']:4.1f}% (p50={summary['cold_p50_ms']:6.1f}ms) "
-        f"| wasm={summary['wasm_share_pct']:4.1f}% | rss={summary['mean_rss_mb']:4.1f}MB"
+        f"| cold={summary['cold_rate_pct']:4.1f}% | live={summary['mean_live_workers']:3.1f}(max {summary['max_live_workers']}) "
+        f"| pool_rss={summary['mean_pool_rss_mb']:5.1f}(pk {summary['peak_pool_rss_mb']:5.1f})MB"
     )
     return summary
 
@@ -293,11 +310,12 @@ def main() -> None:
     parser.add_argument("--oci-runtime", default="containerd", choices=["containerd", "crun", "runc"])
     parser.add_argument("--wasmtime-bin", default=str(Path.home() / ".wasmtime/bin/wasmtime"))
     parser.add_argument("--idle-timeout", default="15s")
-    parser.add_argument("--max-wasm", type=int, default=8)
-    parser.add_argument("--max-oci", type=int, default=8)
+    parser.add_argument("--max-wasm", type=int, default=16)
+    parser.add_argument("--max-oci", type=int, default=16)
     parser.add_argument("--mem-budget-mb", type=float, default=250.0)
-    parser.add_argument("--mem-pressure-mb", type=float, default=210.0)
+    parser.add_argument("--mem-pressure-mb", type=float, default=0.0, help="0 = auto (85% of mem-budget-mb)")
     parser.add_argument("--prewarm-rate", type=float, default=1.5)
+    parser.add_argument("--trace-prefix", default="azure_real_15fn", help="Trace filename prefix before _seed<N>.csv")
     parser.add_argument("--tag", default="", help="Optional output suffix (e.g. mem150, mem400)")
     args = parser.parse_args()
 
@@ -323,7 +341,7 @@ def main() -> None:
     print(f"\n=== PHASE 2 MULTI-FUNCTION AZURE BENCHMARK ({args.num_fns} fns, {len(args.seeds)} seeds, mem_budget={args.mem_budget_mb}MB, max_wasm={args.max_wasm}, max_oci={args.max_oci}, prewarm_rate={args.prewarm_rate}, oci={args.oci_runtime}) ===")
     for mode in args.modes:
         for seed in args.seeds:
-            trace_csv = TRACES_DIR / f"azure_real_{args.num_fns}fn_seed{seed}.csv"
+            trace_csv = TRACES_DIR / f"{args.trace_prefix}_seed{seed}.csv"
             if not trace_csv.exists():
                 print(f"ERROR: Missing trace {trace_csv}. Run scripts/fetch_azure_traces.py first.", file=sys.stderr)
                 sys.exit(1)
@@ -336,12 +354,17 @@ def main() -> None:
     ci_method = f"Student-t (df={n_seeds - 1}, alpha=0.05)"
     aggregated: dict[str, dict] = {}
     print(f"\n=== PHASE 2 AGGREGATED RESULTS (MEAN ± 95% {ci_method}) ===")
-    print(f"{'Mode':20s} | {'p50 (ms)':>14s} | {'p95 (ms)':>14s} | {'p99 (ms)':>14s} | {'Cold %':>11s} | {'Cold p50':>13s} | {'RSS (MB)':>11s}")
-    print("-" * 112)
+    print(f"{'Mode':20s} | {'p50 (ms)':>14s} | {'p95 (ms)':>14s} | {'p99 (ms)':>14s} | {'Cold %':>11s} | {'Live Wk':>10s} | {'Pool RSS':>12s}")
+    print("-" * 116)
     for mode in args.modes:
         mt = [t for t in all_trials if t["mode"] == mode]
         metrics = {}
-        for key in ["p50_ms", "p95_ms", "p99_ms", "cold_rate_pct", "cold_p50_ms", "cold_p99_ms", "burst_p99_ms", "throughput_rps", "mean_rss_mb", "peak_rss_mb", "wasm_share_pct"]:
+        for key in [
+            "p50_ms", "p95_ms", "p99_ms", "cold_rate_pct", "cold_p50_ms", "cold_p99_ms",
+            "burst_p99_ms", "throughput_rps", "mean_rss_mb", "peak_rss_mb",
+            "mean_live_workers", "max_live_workers", "mean_pool_rss_mb", "peak_pool_rss_mb",
+            "wasm_share_pct",
+        ]:
             m, ci = mean_ci95([float(t[key]) for t in mt])
             metrics[key] = {"mean": round(m, 2), "ci95": round(ci, 2)}
         metrics["n_seeds"] = len(mt)
@@ -356,8 +379,8 @@ def main() -> None:
             f"| {metrics['p95_ms']['mean']:6.1f}±{metrics['p95_ms']['ci95']:5.1f} "
             f"| {metrics['p99_ms']['mean']:6.1f}±{metrics['p99_ms']['ci95']:5.1f} "
             f"| {metrics['cold_rate_pct']['mean']:4.1f}±{metrics['cold_rate_pct']['ci95']:4.1f}% "
-            f"| {metrics['cold_p50_ms']['mean']:6.1f}±{metrics['cold_p50_ms']['ci95']:4.1f} "
-            f"| {metrics['mean_rss_mb']['mean']:4.1f}±{metrics['mean_rss_mb']['ci95']:4.1f}"
+            f"| {metrics['mean_live_workers']['mean']:4.1f}(pk {metrics['max_live_workers']['mean']:3.0f}) "
+            f"| {metrics['mean_pool_rss_mb']['mean']:5.1f}±{metrics['mean_pool_rss_mb']['ci95']:4.1f}"
         )
 
     out_path = RESULTS_DIR / "phase2_summary.json"

@@ -1,0 +1,321 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}
+
+\begin{document}
+
+\title{Cold-Start-Aware Placement of ML Inference Functions Across WebAssembly and OCI Container Runtimes on Linux}
+
+\author{
+\IEEEauthorblockN{Siddhesh Abhang, Aditya Pareek, and B. Thangaraju}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+International Institute of Information Technology Bangalore (IIITB), Bengaluru, India\\
+Email: \{siddhesh.abhang, aditya.pareek, b.thangaraju\}@iiitb.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Serverless execution reclaims memory from idle machine learning (ML) inference functions via scale-to-zero, but introduces cold-start latency during traffic bursts. WebAssembly (WASM) sandboxes are widely proposed as a faster-starting alternative to Linux OCI containers, yet their trade-offs against modern low-level container runtimes and production ML engines remain sensitive to runtime configuration. We characterize Wasmtime (JIT/AOT, \texttt{+simd128}) alongside \texttt{crun}, \texttt{runc}, and \texttt{containerd}+\texttt{runc} on a single Ubuntu 24.04 Linux VM using identical pure-Rust \texttt{tract-onnx} MobileNetV2 workers and a \texttt{containerd} native ONNX Runtime baseline ($n=30$ cold starts, $n=50$ real-tensor warm inferences, identical \texttt{/proc} memory accounting). Replacing \texttt{musl}'s default allocator with \texttt{mimalloc} cuts native model loading by $2.4\times$ (692 to 288\,ms), allowing direct \texttt{crun} (321.0\,ms cold, 320.7\,ms warm, 60.4\,MB warm RSS) to outperform Wasmtime AOT (480.1\,ms cold, 524.7\,ms warm, 74.6\,MB RSS) on all three axes. We further evaluate five placement policies (\texttt{all-wasm}, \texttt{all-container}, \texttt{keep-warm-container}, \texttt{hybrid-no-ewma}, \texttt{hybrid-ewma}) on 15 competing HTTP functions from the Microsoft Azure Functions 2019 trace (2,000 real-tensor requests $\times$ 10 seeds = 100,000 requests, 250\,MB cap). Under \texttt{containerd}+\texttt{runc} with \texttt{mimalloc}, container-only policies outperform \texttt{all-wasm} and both hybrid policies on p50, p95, and p99 with non-overlapping 95\% Student-$t$ confidence intervals, whereas a $2.0\times$ cold-start versus $10\text{--}38\times$ warm-speed trade-off emerges only against heavyweight Python/ONNX Runtime containers (961.5\,ms cold, 51.2/13.9\,ms warm, 103.7\,MB RSS).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Serverless computing, WebAssembly, OCI containers, containerd, crun, cold-start mitigation, machine learning inference, ONNX Runtime.
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Introduction}
+% ============================================================================
+Serverless (Function-as-a-Service, FaaS) platforms improve memory utilization for machine learning (ML) inference by scaling idle function instances down to zero. When bursty traffic returns after an idle gap, however, cold starts incur sandbox initialization and model-loading delays~\cite{shahrad2020serverless,jonas2019cloud}. WebAssembly (WASM) with the WebAssembly System Interface (WASI) has been proposed as a lighter alternative to Linux OCI containers~\cite{hall2019execution,shillaker2020faasm,gadepalli2020sledge,gackstatter2022pushing}, and recent systems explore combining WASM and containers dynamically to absorb cold starts~\cite{hybridserve2025}.
+
+Evaluating whether hybrid WASM/OCI placement actually pays off for ML inference requires controlling four methodological factors on a single Linux kernel: (1) low-level OCI stack depth (\texttt{crun}, \texttt{runc}, and \texttt{containerd}+\texttt{runc}) rather than high-level \texttt{docker run}; (2) WASM Ahead-of-Time (AOT) \texttt{.cwasm} precompilation and SIMD (\texttt{+simd128}) optimization; (3) native memory-allocator effects when comparing static \texttt{musl} binaries against WASM; and (4) the gap between pure-Rust engines (\texttt{tract-onnx}) and production C++ engines (ONNX Runtime).
+
+This paper makes three contributions:
+\begin{itemize}
+    \item \emph{Controlled Linux Runtime Characterization (Section~\ref{sec:microbench}):} Using identical pure-Rust MobileNetV2 workers (\texttt{tract-onnx}) and identical Linux \texttt{/proc/<pid>/smaps\_rollup} memory accounting, we quantify cold-start breakdowns (runtime init vs.\ model load), warm real-tensor inference, and RSS/PSS across Wasmtime (JIT, AOT, no-SIMD, \texttt{+simd128}), direct \texttt{crun}/\texttt{runc}, \texttt{containerd}+\texttt{runc} (with \texttt{mimalloc}), and a \texttt{containerd} native ONNX Runtime container baseline. We show that \texttt{musl}'s default allocator creates a $2.4\times$ model-loading artifact that, once eliminated with \texttt{mimalloc}, reverses the cold-start advantage in favor of direct \texttt{crun}.
+    \item \emph{Lightweight Multi-Function Placement Gateway (Section~\ref{sec:design}):} We implement a single-binary Go gateway with per-function warm matching, global memory-budget LRU eviction, scale-to-zero reaping, live \texttt{/proc} RSS sampling, and five placement policies without Kubernetes or Knative overhead.
+    \item \emph{10-Seed Real Azure Trace Evaluation (Section~\ref{sec:azure}):} We evaluate all five policies across 15 competing real HTTP functions from the Microsoft Azure Functions 2019 trace (2,000 real-tensor requests per run $\times$ 10 seeds = 100,000 total requests, 0 errors) under a 250\,MB memory budget with symmetric pool limits and exact Student-$t$ 95\% confidence intervals.
+\end{itemize}
+
+The complete source code, scripts, and benchmark logs are publicly available at \url{https://github.com/siddheshabhang/Cold-Start-Aware-Placement-of-ML-Inference-functions}.
+
+% ============================================================================
+\section{Background and Related Work}
+% ============================================================================
+\subsection{Serverless Cold Starts and Snapshot Mitigation}
+Shahrad et al.~\cite{shahrad2020serverless} analyzed the Microsoft Azure Functions trace, showing that intermittent, bursty invocations cause frequent cold starts under scale-to-zero policies. Jonas et al.~\cite{jonas2019cloud} highlighted startup latency and state management as central FaaS bottlenecks. Beyond runtime replacement, container and microVM cold-start mitigation systems rely on pre-warming and snapshot-restore: Firecracker~\cite{agache2020firecracker} enables fast microVM restoration, Catalyzer~\cite{du2020catalyzer} achieves sub-millisecond initialization-less booting via checkpoint/restore, and REAP~\cite{ustiugov2021benchmarking} prefetches stable working-set pages to eliminate snapshot page-fault stalls.
+
+\subsection{WebAssembly Runtimes, Shims, and Hybrid Systems}
+Hall and Ramachandran~\cite{hall2019execution} demonstrated lower startup latency for WASM over Docker containers, while Faasm~\cite{shillaker2020faasm} and Sledge~\cite{gadepalli2020sledge} co-located multiple WASM sandboxes inside a single host process to achieve dense multi-tenant execution. Gackstatter et al.~\cite{gackstatter2022pushing} evaluated WASM runtimes beside containers for serverless workloads at CCGrid 2022, and M\'en\'etrey et al.~\cite{menetrey2022webassembly} proposed WebAssembly as a portable execution layer at FRAME/HPDC 2022.
+
+For cloud-native integration, \texttt{runwasi}~\cite{runwasi2024} implements \texttt{containerd} Shim v2 plugins for WASM runtimes, upon which CWASI~\cite{marcelino2023cwasi} optimizes inter-function communication, while \texttt{crun}~\cite{crun2024} supports both native OCI bundles and embedded WASM modules. Measurement studies by Kjorveziroski and Filiposka~\cite{kjorveziroski2022evaluating,kjorveziroski2023evaluating} compared Wasmtime, Wasmer, and WasmEdge against \texttt{containerd}, confirming faster WASM cold starts alongside stronger container compute performance. Most closely related to dynamic placement, HybridServe~\cite{hybridserve2025} routes requests to warm containers when available and falls back to WASM during container cold starts while pre-warming containers asynchronously. For ML compute inside WASM, WASI-NN~\cite{wasinn2024} specifies a host-call interface delegating inference to native backends (e.g., ONNX Runtime or OpenVINO).
+
+Table~\ref{tab:related} positions our work against prior systems. Unlike studies that assume a fixed WASM cold-start advantage over Docker, we isolate low-level \texttt{crun}/\texttt{containerd} overhead, allocator artifacts (\texttt{mimalloc}), \texttt{+simd128}, and production ONNX Runtime containers, and evaluate five placement policies on 100,000 real-tensor Azure invocations.
+
+\begin{table*}[t]
+\centering
+\caption{Comparison with Related Serverless, WebAssembly, and Cold-Start Mitigation Systems}
+\label{tab:related}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcllll@{}}
+\toprule
+\textbf{System / Study} & \textbf{Year} & \textbf{Mechanism / Runtime} & \textbf{ML Focus} & \textbf{Hybrid Routing} & \textbf{Key Contrast with This Work} \\
+\midrule
+Hall \& Ramachandran~\cite{hall2019execution} & 2019 & WASM vs.\ Docker & No & No & Static comparison; no low-level OCI or ML focus \\
+Catalyzer / REAP~\cite{du2020catalyzer,ustiugov2021benchmarking} & 2020--21 & Snapshot-restore / prefetch & No & No & MicroVM/container checkpointing; no WASM runtime \\
+Faasm / Sledge~\cite{shillaker2020faasm,gadepalli2020sledge} & 2020 & In-process multi-tenant WASM & No & No & Single-process WASM only; no OCI container pool \\
+Gackstatter et al.~\cite{gackstatter2022pushing} & 2022 & WASM vs.\ Containers & No & No & Static edge runtime evaluation; no ML/hybrid router \\
+Kjorveziroski \& Filiposka~\cite{kjorveziroski2022evaluating,kjorveziroski2023evaluating} & 2022--23 & Wasmtime/WasmEdge vs.\ \texttt{containerd} & General & No & Orchestrated measurement study; no hybrid placement \\
+CWASI / \texttt{runwasi}~\cite{marcelino2023cwasi,runwasi2024} & 2023 & \texttt{containerd} WASM shims & No & No & Shim and IPC layer; static runtime class per function \\
+WASI-NN~\cite{wasinn2024} & 2021--24 & WASM host-call ML API & Yes & No & Host-delegated ML interface; no hybrid placement \\
+HybridServe~\cite{hybridserve2025} & 2025 & Adaptive WASM + Container & General & Yes & Dynamic hybrid cold-start absorption; no ML allocator/ORT study \\
+This Work & 2026 & Wasmtime (\texttt{.cwasm}, \texttt{+simd128}) + \texttt{crun}/\texttt{containerd} + ORT & Yes (MobileNetV2) & Yes (5 policies) & Allocator-corrected Linux study + 100k-req Azure ablation \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+% ============================================================================
+\section{System Design and Architecture}
+\label{sec:design}
+% ============================================================================
+To avoid heavy orchestration stacks such as Kubernetes and Knative, our prototype comprises three decoupled modules:
+\begin{enumerate}
+    \item \emph{Inference Workers (\texttt{workers/}):} Functionally identical pure-Rust \texttt{tract-onnx} (v0.21) MobileNetV2~\cite{sandler2018mobilenetv2} (14.2\,MB, $1\times3\times224\times224$ float32 input, 1,000 ImageNet classes) workers compiled to \texttt{wasm32-wasip1} (\texttt{.wasm} and precompiled \texttt{.cwasm}, with and without \texttt{+simd128}) and a static \texttt{x86\_64-unknown-linux-musl} binary linked with \texttt{mimalloc v0.1.52} for \texttt{crun}, \texttt{runc}, and \texttt{containerd} (\texttt{ctr run} over \texttt{alpine:3.21}). To capture production ML container behavior, we also implement a native C++ ONNX Runtime worker (\texttt{workers/ort-worker}) executed inside \texttt{containerd}+\texttt{runc} (\texttt{ubuntu:24.04}), and a 133.1\,KB \texttt{wasi-nn} Rust guest to probe Wasmtime's WASI-NN CLI support.
+    \item \emph{Multi-Function Placement Gateway (\texttt{gateway/}):} A single Go binary providing an HTTP \texttt{POST /infer?fn=<id>} proxy, per-function warm-worker matching, global memory-budget LRU eviction (\texttt{--mem-budget-mb}), scale-to-zero idle reaping, EWMA rate tracking, live Linux \texttt{/proc/<pid>/smaps\_rollup} RSS sampling, and CSV logging.
+    \item \emph{Azure Trace \& Benchmarking Suite (\texttt{scripts/}):} Python scripts that slice the official Microsoft Azure Functions 2019 Day~1 trace, replay real 802.8\,KB base64 float32 tensors via \texttt{asyncio}, compute Student-$t$ 95\% CIs, and generate plots.
+\end{enumerate}
+
+\subsection{Persistent Warm-Server Protocol}
+In persistent \texttt{--serve} mode, each worker loads and optimizes MobileNetV2 once, emits \texttt{\{"status":"ready","load\_ms":...\}}, and loops reading newline-delimited JSON requests on \texttt{stdin} and writing predictions to \texttt{stdout} until \texttt{stdin} closes upon idle timeout or LRU eviction.
+
+\subsection{Five Placement Policies and Rate-Gating Condition}
+The gateway computes the 1-second sliding-window arrival rate $\lambda_t$ (req/s) and updates an Exponentially Weighted Moving Average every second:
+\begin{equation}
+\text{EWMA}_t = \alpha \cdot \lambda_t + (1 - \alpha) \cdot \text{EWMA}_{t-1}
+\end{equation}
+with $\alpha = 0.2$. The detector exposes two signals: a burst flag ($\lambda_t \ge 2.0$\,req/s and $\lambda_t > 1.8 \cdot \max(\text{EWMA}_t, 1.0)$) and the instantaneous rate $\lambda_t$ against a prewarm threshold $r_{\text{prewarm}}$ (default 1.5\,req/s). Under a shared memory budget (\texttt{--mem-budget-mb}) and symmetric pool caps (\texttt{--max-wasm=8}, \texttt{--max-oci=8}), we evaluate five policies:
+\begin{itemize}
+    \item \texttt{all-wasm}: Wasmtime AOT (\texttt{+simd128}) workers with 15\,s scale-to-zero and LRU eviction.
+    \item \texttt{all-container}: \texttt{containerd}+\texttt{runc} (\texttt{tract}+\texttt{mimalloc}) workers with 15\,s scale-to-zero and LRU eviction.
+    \item \texttt{keep-warm-container}: \texttt{containerd}+\texttt{runc} with no idle timeout; warm workers remain resident until LRU-evicted by the 250\,MB budget.
+    \item \texttt{hybrid-no-ewma}: Serves warm OCI hits for \texttt{fn} first, then warm WASM hits; on a cold miss, spawns a WASM AOT worker immediately and unconditionally prewarms an OCI container for \texttt{fn} asynchronously.
+    \item \texttt{hybrid-ewma}: Uses the same warm-hit fast path, routes to WASM whenever the burst flag is active or no OCI worker exists for \texttt{fn}, and gates asynchronous OCI prewarming on $\lambda_t \ge r_{\text{prewarm}}$ (1.5\,req/s).
+\end{itemize}
+
+\subsection{Isolation Boundaries: WebAssembly vs.\ OCI Containers}
+WASM/WASI (\texttt{wasmtime}) provides software fault isolation (SFI) via bounds-checked linear memory and capability-based hostcalls without creating Linux namespaces or mounts, minimizing kernel attack surface. However, standalone Wasmtime processes do not enforce hard CPU/memory quotas unless wrapped in cgroups, and WASI-NN expands the trusted computing base to native C++ libraries. OCI containers (\texttt{crun}/\texttt{runc}/\texttt{containerd}) enforce OS-level isolation via Linux namespaces, \texttt{cgroups v2} resource caps, read-only root filesystems, dropped capabilities, and \texttt{seccomp}, providing mature multi-tenant resource control at the cost of a shared host kernel attack surface.
+
+% ============================================================================
+\section{Experimental Testbed and Methodology}
+% ============================================================================
+All experiments were executed on a VMware virtual machine running Ubuntu 24.04.5 LTS (Linux kernel 6.8, \texttt{cgroups v2}) hosted on an Intel Xeon E5-2650 @ 2.00\,GHz server (SSE4.1/SSE4.2/AVX, 16 vCPUs, 15\,GiB RAM, 48\,GB disk). Both Wasmtime and all OCI container runtimes run directly on this same guest Linux kernel without nested virtualization. Exact software versions are: \texttt{wasmtime 51.0.0}, \texttt{crun 1.14.1}, \texttt{runc 1.3.4-0ubuntu1\textasciitilde24.04.1}, and \texttt{containerd 2.2.1}.
+
+Output parity was verified via \texttt{scripts/validate\_parity.py}: WASM, \texttt{crun}, and native ONNX Runtime produce identical top-1 predictions (\texttt{class\_id=111}, \texttt{flatworm}, \texttt{confidence=5.138724}, $\Delta = 0.00000000$) on the real $1\times3\times224\times224$ float32 input tensor (602,112 raw bytes / 802.8\,KB base64 JSON). Memory is read identically for every worker from Linux \texttt{/proc/<pid>/smaps\_rollup} (\texttt{Rss} and \texttt{Pss}). All 95\% confidence intervals are computed using the two-sided Student-$t$ distribution ($\bar{x} \pm t_{0.975,\,n-1}\cdot s/\sqrt{n}$), with $n=30$ ($df=29$) for cold starts, $n=50$ ($df=49$) for warm inference, and $R=10$ seeds ($df=9$, $t_{0.975,9}=2.262$) for Azure trace runs.
+
+% ============================================================================
+\section{Runtime Characterization: Cold Start, Compute, and Memory}
+\label{sec:microbench}
+% ============================================================================
+\subsection{Cold-Start Breakdown, Allocator Impact, and Memory}
+Table~\ref{tab:coldstart} and Fig.~\ref{fig:coldstart} report the cold-start breakdown---separating runtime initialization from ONNX model loading (\texttt{load\_ms})---and kernel-measured RSS/PSS.
+
+\begin{table*}[t]
+\centering
+\caption{Linux Cold-Start Breakdown and \texttt{/proc} Memory Footprint ($n = 30$ Trials, Student-$t$ 95\% CI, $df = 29$)}
+\label{tab:coldstart}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Runtime Configuration} & \textbf{Total Cold (ms)} & \textbf{p50 / p99 (ms)} & \textbf{Runtime Init (ms)} & \textbf{Model Load (ms)} & \textbf{RSS (MB)} & \textbf{PSS (MB)} \\
+\midrule
+Direct \texttt{crun} (\texttt{tract} + \texttt{mimalloc}) & 321.0 $\pm$ 8.9 & 322.7 / 360.9 & 32.4 & 288.6 & 86.4 & 86.4 \\
+Direct \texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 372.8 $\pm$ 12.5 & 388.4 / 415.9 & 95.3 & 277.5 & 86.4 & 86.4 \\
+Wasmtime AOT (\texttt{tract}, \texttt{+simd128}, \texttt{.cwasm}) & 480.1 $\pm$ 16.5 & 460.7 / 570.1 & 25.3 & 454.8 & 74.0 & 71.9 \\
+Wasmtime AOT (\texttt{tract}, no SIMD, \texttt{.cwasm}) & 494.1 $\pm$ 18.2 & 508.7 / 600.3 & 25.8 & 468.3 & 73.5 & 71.4 \\
+\texttt{containerd} + \texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 603.4 $\pm$ 23.3 & 616.3 / 731.6 & 316.2 & 287.2 & 86.4 & 86.4 \\
+Wasmtime JIT (\texttt{tract}, no SIMD, \texttt{.wasm}) & 839.1 $\pm$ 15.8 & 842.0 / 930.0 & 422.7 & 416.4 & 90.2 & 88.1 \\
+\texttt{containerd} + \texttt{runc} (Native ONNX Runtime, 1T) & 961.5 $\pm$ 37.5 & 963.4 / 1129.9 & 712.7 & 248.7 & 103.2 & 94.7 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig1_cold_start_breakdown.pdf}
+\caption{Linux cold-start latency breakdown (runtime initialization vs.\ 14.2\,MB ONNX model load, $n=30$, mean $\pm$ 95\% Student-$t$ CI).}
+\label{fig:coldstart}
+\end{figure}
+
+Four key findings emerge:
+\begin{enumerate}
+    \item \emph{The \texttt{musl} allocator is a major confounder:} With \texttt{musl}'s default allocator, native \texttt{tract-onnx} required 692\,ms to parse and optimize MobileNetV2 (at 23.4\,MB RSS), making native model loading $1.6\times$ slower than WASM. Linking \texttt{mimalloc} cut native model loading by $2.4\times$ to 288\,ms (at 86.4\,MB cold / 60.4\,MB warm RSS). Consequently, direct \texttt{crun} (321.0\,ms) and direct \texttt{runc} (372.8\,ms) both start faster than Wasmtime AOT (480.1\,ms).
+    \item \emph{AOT precompilation is mandatory for WASM:} Uncompiled \texttt{.wasm} (JIT) spends 422.7\,ms compiling (839.1\,ms total, 90.2\,MB RSS). Precompiling to \texttt{.cwasm} cuts runtime init by $16.7\times$ to 25.3\,ms.
+    \item \emph{OCI stack depth:} Full \texttt{containerd}+\texttt{runc} adds 284\,ms of overlayfs snapshot and shim overhead over direct \texttt{crun} (316.2 vs.\ 32.4\,ms init), yielding 603.4\,ms total cold start---only $1.26\times$ slower than Wasmtime AOT.
+    \item \emph{Production ONNX Runtime containers:} Running Python + native C++ ONNX Runtime inside \texttt{containerd}+\texttt{runc} incurs 712.7\,ms of container/interpreter/library startup plus 248.7\,ms model load (961.5\,ms total, 103.2\,MB RSS)---$2.0\times$ slower to cold-start than Wasmtime AOT.
+\end{enumerate}
+
+\subsection{Warm Inference: \texttt{+simd128}, WASI-NN Status, and ONNX Runtime}
+Table~\ref{tab:warm} and Fig.~\ref{fig:warmmem} report warm inference latency on the real tensor payload ($n=50$). We use \texttt{tract-onnx} to compare WASM and native OCI on the exact same Rust inference engine, and include \texttt{containerd}+\texttt{runc} Native ONNX Runtime as the production ML container baseline.
+
+\begin{table*}[t]
+\centering
+\caption{Warm Inference Latency on Real Tensor Payload ($n = 50$ Trials, Student-$t$ 95\% CI, $df = 49$, \texttt{class\_id=111})}
+\label{tab:warm}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Runtime / Engine} & \textbf{Warm Inference (ms)} & \textbf{p50 / p99 (ms)} & \textbf{Ratio vs.\ \texttt{crun} (\texttt{tract})} & \textbf{Warm RSS (MB)} \\
+\midrule
+WASM (\texttt{tract-onnx}, no SIMD) & 834.0 $\pm$ 11.2 & 816.5 / 929.3 & $2.60\times$ slower & 74.0 \\
+WASM (\texttt{tract-onnx}, \texttt{+simd128}) & 524.7 $\pm$ 12.8 & 503.8 / 668.1 & $1.64\times$ slower & 74.6 \\
+Direct \texttt{crun} (\texttt{tract} + \texttt{mimalloc}) & 320.7 $\pm$ 8.7 & 308.9 / 420.4 & $1.00\times$ & 60.4 \\
+\texttt{containerd}+\texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 324.4 $\pm$ 10.9 & 306.1 / 424.4 & $1.01\times$ & 60.8 \\
+\texttt{containerd}+\texttt{runc} (Native ONNX Runtime, 1T) & 51.2 $\pm$ 3.8 & 47.8 / 95.2 & $6.26\times$ faster & 103.7 \\
+\texttt{containerd}+\texttt{runc} (Native ONNX Runtime, 4T) & 13.9 $\pm$ 0.9 & 12.9 / 32.0 & $23.1\times$ faster & 103.9 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig2_warm_vs_memory.pdf}
+\caption{(a) Warm MobileNetV2 inference latency on the real float32 tensor payload ($n=50$, mean $\pm$ 95\% Student-$t$ CI) and (b) kernel-measured per-worker memory footprint (\texttt{/proc} RSS).}
+\label{fig:warmmem}
+\end{figure*}
+
+Enabling \texttt{+simd128} cuts pure-WASM warm inference by 37\% (834.0 to 524.7\,ms), leaving a $1.64\times$ gap against native \texttt{crun} (\texttt{tract}+\texttt{mimalloc}, 320.7\,ms). Importantly, WASI-NN was \emph{not} directly measured: although our \texttt{wasi-nn} Rust guest compiled cleanly to 133.1\,KB, probing \texttt{wasmtime 51.0.0 -S nn} returned \texttt{BackendError(UnsupportedOperation)} because prebuilt Wasmtime CLI binaries do not bundle an ONNX backend. Instead, Table~\ref{tab:warm} reports Native ONNX Runtime inside \texttt{containerd}+\texttt{runc} plainly: it runs $6.26\times$ faster than native \texttt{tract} on 1 thread (51.2\,ms) and $23.1\times$ faster on 4 threads (13.9\,ms)---$10.3\times$ to $37.8\times$ faster than WASM \texttt{+simd128}---at 103.7--103.9\,MB RSS.
+
+% ============================================================================
+\section{Multi-Function Real Azure Trace Evaluation}
+\label{sec:azure}
+% ============================================================================
+\subsection{Workload and Memory-Budget Configuration}
+We sliced 15 active HTTP-triggered functions from a 30-minute window of the official Microsoft Azure Functions 2019 Day~1 trace (\texttt{invocations\_per\_function\_md.anon.d01.csv}), disaggregating per-minute counts across 10 independent random seeds (\texttt{42, 101, 202, 303, 404, 505, 606, 707, 808, 909}) into 2,000 real-tensor requests per 10-minute run (average 3.33\,req/s; $\approx$1,388 bursty and $\approx$612 steady requests per run; 20,000 requests per mode; 100,000 total requests across 50 runs). All 15 functions execute the same MobileNetV2 binary in isolated per-function workers (a multi-function workload) under a 250\,MB global worker RSS budget with symmetric pool limits (\texttt{--max-wasm=8}, \texttt{--max-oci=8}, \texttt{--idle-timeout=15s}) using \texttt{containerd}+\texttt{runc} (\texttt{tract}+\texttt{mimalloc}) and Wasmtime AOT (\texttt{+simd128}).
+
+\subsection{Five-Mode Comparative Results}
+Table~\ref{tab:phase2}, Fig.~\ref{fig:azurelat}, and Fig.~\ref{fig:azurecdf} summarize all 50 runs (100\% completion, 0 errors).
+
+\begin{table*}[t]
+\centering
+\caption{Multi-Function Real Azure Trace Results (15 Functions, 2,000 Reqs/Run $\times$ 10 Seeds = 20,000 Reqs/Mode, 250\,MB Cap, Student-$t$ 95\% CI, $df = 9$)}
+\label{tab:phase2}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Placement Mode} & \textbf{p50 (ms)} & \textbf{p95 (ms)} & \textbf{p99 (ms)} & \textbf{Cold Rate (\%)} & \textbf{Cold p50 (ms)} & \textbf{Mean RSS (MB)} \\
+\midrule
+\texttt{all-wasm} (AOT \texttt{+simd128}) & 1021.9 $\pm$ 6.4 & 1717.8 $\pm$ 55.6 & 2754.8 $\pm$ 82.6 & 73.4 $\pm$ 0.9 & 1061.7 $\pm$ 4.8 & 74.2 $\pm$ 0.0 \\
+\texttt{all-container} (\texttt{containerd}+\texttt{runc}) & 950.5 $\pm$ 6.7 & 1460.9 $\pm$ 67.9 & 2389.7 $\pm$ 127.5 & 70.1 $\pm$ 1.0 & 1001.0 $\pm$ 5.0 & 87.5 $\pm$ 0.3 \\
+\texttt{keep-warm-container} (\texttt{containerd}, LRU) & 950.1 $\pm$ 4.2 & 1472.2 $\pm$ 67.6 & 2348.9 $\pm$ 135.8 & 70.1 $\pm$ 0.9 & 1000.7 $\pm$ 3.9 & 87.4 $\pm$ 0.2 \\
+\texttt{hybrid-no-ewma} & 1052.6 $\pm$ 7.5 & 1787.8 $\pm$ 66.9 & 2804.9 $\pm$ 78.3 & 70.2 $\pm$ 0.7 & 1101.5 $\pm$ 6.5 & 74.8 $\pm$ 0.1 \\
+\texttt{hybrid-ewma} ($r_{\text{prewarm}}=1.5$\,req/s) & 1038.0 $\pm$ 8.4 & 1737.0 $\pm$ 53.2 & 2841.8 $\pm$ 131.9 & 75.4 $\pm$ 0.9 & 1077.5 $\pm$ 5.2 & 75.0 $\pm$ 0.1 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig3_azure_tail_latency_5modes.pdf}
+\caption{Multi-function real Azure trace latency quantiles (p50, p95, p99; 2,000 reqs $\times$ 10 seeds, mean $\pm$ 95\% Student-$t$ CI, real tensor) under a 250\,MB memory cap.}
+\label{fig:azurelat}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig4_azure_cdf_and_coldrate.pdf}
+\caption{(a) Empirical end-to-end latency CDF across all five placement policies (20,000 requests per mode) and (b) mean cold-start rate ($\pm$ 95\% Student-$t$ CI).}
+\label{fig:azurecdf}
+\end{figure*}
+
+With 2,000 requests per run and 10 seeds, per-seed variance is low across all modes: per-seed p50 spans 1010.7--1039.0\,ms (\texttt{all-wasm}), 939.6--969.3\,ms (\texttt{all-container}), 941.0--957.5\,ms (\texttt{keep-warm-container}), 1041.2--1070.0\,ms (\texttt{hybrid-no-ewma}), and 1022.3--1055.6\,ms (\texttt{hybrid-ewma}).
+
+Three clear, statistically separated conclusions follow from Table~\ref{tab:phase2}:
+\begin{enumerate}
+    \item \emph{Container-only policies outperform \texttt{all-wasm} and both hybrid policies on every latency quantile:} Both \texttt{all-container} and \texttt{keep-warm-container} achieve p50 $\approx$ 950\,ms ($-7.0\%$ vs.\ \texttt{all-wasm}), p95 $\approx$ 1,461--1,472\,ms ($-15.0\%$), and p99 $\approx$ 2,349--2,390\,ms ($-13.3\%$ to $-14.7\%$), with non-overlapping 95\% CIs against \texttt{all-wasm}, \texttt{hybrid-no-ewma}, and \texttt{hybrid-ewma}.
+    \item \emph{Why hybrid placement fails against lean compiled containers:} Once \texttt{mimalloc} eliminates the native model-loading bottleneck, an end-to-end cold request on \texttt{containerd}+\texttt{runc} (603\,ms start + 324\,ms inference, measured cold p50 = 1,001\,ms) is faster than an end-to-end cold request on Wasmtime AOT (480\,ms start + 525\,ms inference, measured cold p50 = 1,062\,ms). Routing cold misses to WASM therefore adds latency rather than hiding it, while background OCI prewarming in \texttt{hybrid-no-ewma} increases memory contention under the 250\,MB cap (cold p50 = 1,101.5\,ms).
+    \item \emph{Limited role of EWMA at $r_{\text{prewarm}}=1.5$\,req/s:} Under this trace and 250\,MB budget, \texttt{all-container} and \texttt{keep-warm-container} are statistically indistinguishable because LRU eviction under the 250\,MB cap dominates 15\,s idle reaping ($\approx$70.1\% cold rate in both). Similarly, \texttt{hybrid-ewma} and \texttt{hybrid-no-ewma} exhibit overlapping p95 and p99 intervals; evaluating alternative prewarm thresholds and larger memory budgets (e.g., 150--400\,MB) remains necessary to characterize rate-gating sensitivity outside this configuration.
+\end{enumerate}
+
+% ============================================================================
+\section{Threats to Validity}
+% ============================================================================
+\begin{itemize}
+    \item \emph{Hardware platform:} Measurements were taken on an x86\_64 Intel Xeon VMware VM rather than an ARM64 single-board edge device (e.g., Raspberry Pi 4/5 with microSD storage), where absolute I/O and overlayfs cold-start latencies would differ; ARM64 edge validation is left to future work.
+    \item \emph{Single model and single memory budget:} All 15 functions execute MobileNetV2 under a single 250\,MB budget. Heterogeneous model sizes (e.g., SqueezeNet, ResNet-18, DistilBERT) and sensitivity sweeps across 150--400\,MB budgets and EWMA thresholds would broaden external validity.
+    \item \emph{Standalone Wasmtime processes and WASI-NN:} Our Wasmtime workers run as separate OS processes (74\,MB RSS each); co-locating multiple WASM instances inside a single shared host process (as in Sledge~\cite{gadepalli2020sledge}) would amortize runtime memory. Likewise, building Wasmtime from source with an ONNX or OpenVINO WASI-NN backend was not performed and remains future work.
+\end{itemize}
+
+% ============================================================================
+\section{Conclusion}
+% ============================================================================
+We evaluated WebAssembly and OCI container runtimes for serverless ML inference on a shared Ubuntu 24.04 Linux kernel across controlled microbenchmarks and 100,000 real-tensor Azure Functions invocations. Our central finding is that the case for hybrid WASM/OCI placement depends critically on allocator and container-engine choices. When both runtimes execute the same compiled Rust \texttt{tract-onnx} engine and \texttt{mimalloc} removes \texttt{musl}'s allocation bottleneck, direct \texttt{crun} (321.0\,ms cold, 320.7\,ms warm, 60.4\,MB warm RSS) outperforms Wasmtime AOT (480.1\,ms cold, 524.7\,ms warm, 74.6\,MB RSS) on all three axes, and \texttt{containerd}+\texttt{runc} container-only policies outperform \texttt{all-wasm} and both hybrid policies on p50, p95, and p99 across 10 Azure trace seeds with non-overlapping 95\% Student-$t$ CIs. Conversely, against heavyweight Python/C++ ONNX Runtime containers (961.5\,ms cold start, 103.7\,MB RSS, 51.2/13.9\,ms warm inference), Wasmtime AOT retains a $2.0\times$ cold-start and 28\% memory advantage while ONNX Runtime delivers $10\text{--}38\times$ faster warm compute---identifying heavyweight ML containers, rather than lean compiled native binaries, as the regime where hybrid WASM/OCI placement warrants further study.
+
+\section*{AI-Use Disclosure}
+The authors used AI coding and writing assistants (Google Antigravity / Gemini) to assist with Go/Python/Rust code refactoring, benchmark scripting, LaTeX formatting, and manuscript editing. All system builds, native Linux benchmarks, data collection, and verification of reported metrics were executed and validated directly by the authors on the IIITB Linux VM.
+
+\balance
+
+% ============================================================================
+\begin{thebibliography}{15}
+% ============================================================================
+\bibitem{shahrad2020serverless}
+M.~Shahrad, R.~Fonseca, I.~Goiri, G.~Chaudhry, P.~Batum, J.~Cooke, E.~Laureano, C.~Tresness, M.~Russinovich, and R.~Bianchini, ``Serverless in the wild: Characterizing and optimizing the serverless workload at a large cloud provider,'' in \emph{Proc. USENIX Annual Technical Conference (USENIX ATC)}, 2020, pp. 205--218.
+
+\bibitem{jonas2019cloud}
+E.~Jonas \emph{et~al.}, ``Cloud programming simplified: A Berkeley view on serverless computing,'' UC Berkeley, Tech. Rep. UCB/EECS-2019-3, 2019.
+
+\bibitem{hall2019execution}
+A.~Hall and U.~Ramachandran, ``An execution model for serverless functions at the edge,'' in \emph{Proc. ACM/IEEE Int. Conf. on Internet of Things Design and Implementation (IoTDI)}, 2019, pp. 225--236.
+
+\bibitem{shillaker2020faasm}
+S.~Shillaker and P.~Pietzuch, ``Faasm: Lightweight isolation for efficient stateful serverless computing,'' in \emph{Proc. USENIX Annual Technical Conference (USENIX ATC)}, 2020, pp. 419--433.
+
+\bibitem{sandler2018mobilenetv2}
+M.~Sandler, A.~Howard, M.~Zhu, A.~Zhmoginov, and L.-C.~Chen, ``MobileNetV2: Inverted residuals and linear bottlenecks,'' in \emph{Proc. IEEE/CVF Conf. on Computer Vision and Pattern Recognition (CVPR)}, 2018, pp. 4510--4520.
+
+\bibitem{agache2020firecracker}
+A.~Agache, M.~Brooker, A.~Iordache, A.~Liguori, R.~Neugebauer, P.~Piwonka, and D.-M.~Popa, ``Firecracker: Lightweight virtualization for serverless applications,'' in \emph{Proc. 17th USENIX Symp. on Networked Systems Design and Implementation (NSDI)}, 2020, pp. 419--434.
+
+\bibitem{du2020catalyzer}
+D.~Du, T.~Yu, Y.~Xia, B.~Zang, G.~Yan, C.~Qin, Q.~Wu, and H.~Chen, ``Catalyzer: Sub-millisecond startup for serverless computing with initialization-less booting,'' in \emph{Proc. 25th Int. Conf. on Architectural Support for Programming Languages and Operating Systems (ASPLOS)}, 2020, pp. 467--481.
+
+\bibitem{gadepalli2020sledge}
+P.~K.~Gadepalli, S.~McBride, G.~Peach, L.~Cherkasova, and G.~Parmer, ``Sledge: A serverless-first, light-weight Wasm runtime for the edge,'' in \emph{Proc. 21st Int. Middleware Conference (ACM/IFIP Middleware)}, 2020, pp. 265--279.
+
+\bibitem{ustiugov2021benchmarking}
+D.~Ustiugov, P.~Petrov, M.~Kogias, E.~Bugnion, and B.~Grot, ``Benchmarking, analysis, and optimization of serverless function snapshots,'' in \emph{Proc. 26th ACM Int. Conf. on Architectural Support for Programming Languages and Operating Systems (ASPLOS)}, 2021, pp. 559--572.
+
+\bibitem{gackstatter2022pushing}
+P.~Gackstatter, P.~A.~Frangoudis, and S.~Dustdar, ``Pushing serverless to the edge with WebAssembly runtimes,'' in \emph{Proc. 22nd IEEE/ACM Int. Symp. on Cluster, Cloud and Internet Computing (CCGrid)}, 2022, pp. 140--149.
+
+\bibitem{menetrey2022webassembly}
+J.~M\'en\'etrey, M.~Pasin, P.~Felber, and V.~Schiavoni, ``WebAssembly as a common layer for the cloud-edge continuum,'' in \emph{Proc. 2nd Workshop on Flexible Resource and Application Management on the Edge (FRAME, co-located with ACM HPDC)}, 2022, pp. 3--8.
+
+\bibitem{kjorveziroski2022evaluating}
+V.~Kjorveziroski and S.~Filiposka, ``Evaluating WebAssembly for orchestrated deployment of serverless functions,'' in \emph{Proc. 30th Telecommunications Forum (IEEE TELFOR)}, 2022, pp. 1--4.
+
+\bibitem{kjorveziroski2023evaluating}
+V.~Kjorveziroski and S.~Filiposka, ``WebAssembly as an enabler for next generation serverless computing,'' \emph{Journal of Grid Computing}, vol. 21, no. 3, 2023.
+
+\bibitem{marcelino2023cwasi}
+C.~Marcelino and S.~Nastic, ``CWASI: A WebAssembly runtime shim for inter-function communication in the serverless edge-cloud continuum,'' in \emph{Proc. 8th ACM/IEEE Symp. on Edge Computing (SEC)}, 2023.
+
+\bibitem{hybridserve2025}
+S.~Kang, M.~Song, T.~Kim, S.~Lee, J.~Han, H.~Kim, and K.~Lee, ``HybridServe: Adaptive WebAssembly-Container runtime selection for edge serverless computing,'' in \emph{Proc. 11th Int. Workshop on Serverless Computing (ACM WoSC)}, 2025.
+
+\bibitem{wasinn2024}
+Bytecode Alliance, ``WASI-NN: Neural network inference proposal for the WebAssembly System Interface,'' 2021--2024. [Online]. Available: \url{https://github.com/WebAssembly/wasi-nn}
+
+\bibitem{runwasi2024}
+Cloud Native Computing Foundation (CNCF), ``runwasi: Rust library for writing containerd Wasm shims,'' 2023--2024. [Online]. Available: \url{https://github.com/containerd/runwasi}
+
+\bibitem{crun2024}
+G.~Scrivano \emph{et~al.}, ``crun: A fast and lightweight fully featured OCI runtime and C library for running containers,'' 2020--2024. [Online]. Available: \url{https://github.com/containers/crun}
+\end{thebibliography}
+
+\end{document}

@@ -269,7 +269,11 @@ type PoolStats struct {
 func NewWorkerPool(runtime RuntimeKind, cfg WorkerConfig, maxInstances int) *WorkerPool {
 	fallback := 74.0
 	if runtime == RuntimeContainer {
-		fallback = 24.0
+		if strings.Contains(cfg.OCIBinary, "musl") {
+			fallback = 24.0
+		} else {
+			fallback = 86.0
+		}
 	}
 	p := &WorkerPool{
 		runtime:      runtime,
@@ -328,6 +332,13 @@ func (p *WorkerPool) ActiveOrSpawning() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.workers) + p.spawning
+}
+
+// EstimatedWorkerMB returns the last measured RSS (or runtime default) for budget accounting.
+func (p *WorkerPool) EstimatedWorkerMB() float64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastKnownMB
 }
 
 // CanSpawn reports whether this pool has headroom to launch another instance.

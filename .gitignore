@@ -21,9 +21,11 @@ benchmark/traces/*.json
 benchmark/plots/*.png
 benchmark/plots/*.pdf
 
-# Precompiled Wasmtime AOT artifacts & local OCI bundles (rebuilt on Linux VM)
+# Precompiled Wasmtime AOT artifacts, local OCI bundles & downloaded ORT C++ libs
 *.cwasm
 oci-bundle/
+workers/ort-cpp-worker/onnxruntime-linux-*
+workers/ort-cpp-worker/ort-cpp-worker
 
 # Draft manuscript binaries (keep local)
 *.docx
