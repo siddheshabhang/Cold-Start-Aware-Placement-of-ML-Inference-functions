@@ -129,6 +129,12 @@ def build_ort_cpp() -> str:
     else:
         ort_ver = "cached"
 
+    # NuGet ships unversioned libonnxruntime.so whose ELF SONAME is libonnxruntime.so.1;
+    # ensure the relative SONAME symlink exists inside /opt/ort/lib for the dynamic loader.
+    so1_path = ORT_DIR / "lib" / "libonnxruntime.so.1"
+    if not so1_path.exists() and (ORT_DIR / "lib" / "libonnxruntime.so").exists():
+        so1_path.symlink_to("libonnxruntime.so")
+
     print(">>> Compiling native C++17 ort-cpp-worker...")
     subprocess.run([
         "g++", "-O3", "-std=c++17",
