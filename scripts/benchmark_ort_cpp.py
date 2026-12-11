@@ -34,7 +34,7 @@ CPP_DIR      = PROJECT_ROOT / "workers/ort-cpp-worker"
 ORT_DIR      = CPP_DIR / "ort-sdk"
 CPP_BIN      = CPP_DIR / "ort-cpp-worker"
 OUT_JSON     = PROJECT_ROOT / "benchmark/results/gate1_ort_cpp.json"
-SLIM_IMAGE   = "docker.io/library/debian:bookworm-slim"
+SLIM_IMAGE   = "docker.io/library/debian:trixie-slim"
 ORT_VER      = "latest"
 
 
@@ -138,6 +138,7 @@ def build_ort_cpp() -> str:
     print(">>> Compiling native C++17 ort-cpp-worker...")
     subprocess.run([
         "g++", "-O3", "-std=c++17",
+        "-static-libstdc++", "-static-libgcc",
         f"-I{ORT_DIR}/include",
         str(CPP_DIR / "main.cpp"),
         f"-L{ORT_DIR}/lib",
