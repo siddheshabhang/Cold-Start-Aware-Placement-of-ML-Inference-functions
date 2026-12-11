@@ -68,11 +68,15 @@ MODE_COLORS = {
 
 def save_fig(fig: plt.Figure, stem: str) -> None:
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    paper_fig_dir = PROJECT_ROOT / "paper/figures"
+    paper_fig_dir.mkdir(parents=True, exist_ok=True)
     for ext in ("png", "pdf"):
         out = PLOTS_DIR / f"{stem}.{ext}"
         fig.savefig(out, dpi=300, bbox_inches="tight")
+        if ext == "pdf":
+            fig.savefig(paper_fig_dir / f"{stem}.pdf", dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print(f"  Saved {PLOTS_DIR / (stem + '.png')} (+ .pdf)")
+    print(f"  Saved {PLOTS_DIR / (stem + '.png')} (+ .pdf & paper/figures/{stem}.pdf)")
 
 
 def plot_gate1_figures() -> None:

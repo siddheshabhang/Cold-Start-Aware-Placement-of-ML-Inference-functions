@@ -12,10 +12,16 @@ gateway/gateway
 models/*.onnx
 models/smoke_test_input.json
 
-# Generated benchmark logs, summaries & plots
+# Generated large per-request benchmark logs & traces (keep compact JSON summaries tracked)
 benchmark/results/*.csv
 benchmark/results/*.log
-benchmark/results/*.json
+benchmark/results/phase2/*.csv
+benchmark/results/phase2/*.log
+benchmark/results/phase2/*/*.csv
+benchmark/results/phase2/*/*.log
+!benchmark/results/*.json
+!benchmark/results/phase2/*.json
+!benchmark/results/phase2/*/*.json
 benchmark/traces/*.csv
 benchmark/traces/*.json
 benchmark/plots/*.png
