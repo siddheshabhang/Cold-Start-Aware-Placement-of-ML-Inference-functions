@@ -1,0 +1,118 @@
+{
+  "cold_start": {
+    "containerd_ort_1t": {
+      "total_cold_ms": {
+        "n": 30,
+        "mean": 961.45,
+        "std": 100.46,
+        "ci95": 37.51,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 963.35,
+        "p95": 1100.63,
+        "p99": 1129.9
+      },
+      "runtime_init_ms": {
+        "n": 30,
+        "mean": 712.73,
+        "std": 83.0,
+        "ci95": 30.99,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 732.76,
+        "p95": 832.27,
+        "p99": 840.81
+      },
+      "model_load_ms": {
+        "n": 30,
+        "mean": 248.72,
+        "std": 38.8,
+        "ci95": 14.49,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 243.07,
+        "p95": 318.04,
+        "p99": 342.78
+      },
+      "rss_mb": {
+        "n": 30,
+        "mean": 103.23,
+        "std": 0.22,
+        "ci95": 0.08,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 103.18,
+        "p95": 103.27,
+        "p99": 104.36
+      },
+      "pss_mb": {
+        "n": 30,
+        "mean": 94.67,
+        "std": 0.22,
+        "ci95": 0.08,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 94.63,
+        "p95": 94.68,
+        "p99": 95.81
+      }
+    }
+  },
+  "warm_inference": {
+    "containerd_ort_1t": {
+      "threads": 1,
+      "e2e_ms": {
+        "n": 50,
+        "mean": 68.33,
+        "std": 16.79,
+        "ci95": 4.77,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 64.12,
+        "p95": 93.8,
+        "p99": 129.27
+      },
+      "inference_ms": {
+        "n": 50,
+        "mean": 51.18,
+        "std": 13.47,
+        "ci95": 3.83,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 47.84,
+        "p95": 71.34,
+        "p99": 95.18
+      },
+      "rss_mb": 103.65,
+      "pss_mb": 95.1,
+      "sample_output": {
+        "class_id": 111,
+        "confidence": 5.138734,
+        "inference_ms": 46.563
+      }
+    },
+    "containerd_ort_4t": {
+      "threads": 4,
+      "e2e_ms": {
+        "n": 50,
+        "mean": 26.62,
+        "std": 4.25,
+        "ci95": 1.21,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 25.37,
+        "p95": 34.9,
+        "p99": 45.05
+      },
+      "inference_ms": {
+        "n": 50,
+        "mean": 13.87,
+        "std": 3.22,
+        "ci95": 0.92,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 12.88,
+        "p95": 18.98,
+        "p99": 32.03
+      },
+      "rss_mb": 103.93,
+      "pss_mb": 95.34,
+      "sample_output": {
+        "class_id": 111,
+        "confidence": 5.138734,
+        "inference_ms": 12.131
+      }
+    }
+  }
+}

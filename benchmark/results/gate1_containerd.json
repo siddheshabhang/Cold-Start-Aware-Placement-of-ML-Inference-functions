@@ -1,0 +1,104 @@
+{
+  "system": {
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "base_image": "docker.io/library/alpine:3.21",
+    "cold_n": 30,
+    "warm_n": 50
+  },
+  "cold_start": {
+    "containerd_runc": {
+      "total_cold_ms": {
+        "n": 30,
+        "mean": 603.42,
+        "std": 65.09,
+        "ci95": 23.29,
+        "p50": 616.26,
+        "p95": 683.5,
+        "p99": 731.62,
+        "min": 448.69,
+        "max": 731.62
+      },
+      "runtime_init_ms": {
+        "n": 30,
+        "mean": 316.25,
+        "std": 42.14,
+        "ci95": 15.08,
+        "p50": 330.48,
+        "p95": 362.63,
+        "p99": 370.49,
+        "min": 207.18,
+        "max": 370.49
+      },
+      "model_load_ms": {
+        "n": 30,
+        "mean": 287.16,
+        "std": 36.76,
+        "ci95": 13.16,
+        "p50": 287.72,
+        "p95": 351.95,
+        "p99": 369.5,
+        "min": 220.88,
+        "max": 369.5
+      },
+      "rss_mb": {
+        "n": 30,
+        "mean": 86.38,
+        "std": 0.0,
+        "ci95": 0.0,
+        "p50": 86.38,
+        "p95": 86.39,
+        "p99": 86.39,
+        "min": 86.38,
+        "max": 86.39
+      },
+      "pss_mb": {
+        "n": 30,
+        "mean": 86.38,
+        "std": 0.0,
+        "ci95": 0.0,
+        "p50": 86.38,
+        "p95": 86.38,
+        "p99": 86.38,
+        "min": 86.38,
+        "max": 86.38
+      }
+    },
+    "containerd_crun": {
+      "error": "containerd_crun exited before ready: ctr: failed to create shim task: OCI runtime create failed: unknown version specified\n"
+    }
+  },
+  "warm_inference": {
+    "containerd_runc": {
+      "e2e_ms": {
+        "n": 50,
+        "mean": 334.92,
+        "std": 39.96,
+        "ci95": 11.08,
+        "p50": 315.15,
+        "p95": 421.48,
+        "p99": 433.77,
+        "min": 298.35,
+        "max": 433.77
+      },
+      "inference_ms": {
+        "n": 50,
+        "mean": 324.45,
+        "std": 39.49,
+        "ci95": 10.95,
+        "p50": 306.11,
+        "p95": 409.87,
+        "p99": 424.36,
+        "min": 288.7,
+        "max": 424.36
+      },
+      "rss_mb": 60.82,
+      "pss_mb": 60.81,
+      "sample_output": {
+        "class_id": 111,
+        "label": "flatworm",
+        "confidence": 5.138724
+      }
+    }
+  }
+}

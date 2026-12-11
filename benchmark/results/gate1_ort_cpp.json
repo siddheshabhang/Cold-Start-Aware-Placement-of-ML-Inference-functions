@@ -1,0 +1,120 @@
+{
+  "image": "docker.io/library/debian:trixie-slim",
+  "ort_version": "cached",
+  "cold_start": {
+    "containerd_ort_cpp_1t": {
+      "total_cold_ms": {
+        "n": 30,
+        "mean": 624.64,
+        "std": 68.82,
+        "ci95": 25.7,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 629.96,
+        "p95": 739.57,
+        "p99": 760.35
+      },
+      "runtime_init_ms": {
+        "n": 30,
+        "mean": 318.24,
+        "std": 38.28,
+        "ci95": 14.29,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 329.88,
+        "p95": 350.04,
+        "p99": 360.92
+      },
+      "model_load_ms": {
+        "n": 30,
+        "mean": 306.4,
+        "std": 41.97,
+        "ci95": 15.67,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 304.46,
+        "p95": 411.69,
+        "p99": 414.79
+      },
+      "rss_mb": {
+        "n": 30,
+        "mean": 56.91,
+        "std": 6.0,
+        "ci95": 2.24,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 60.04,
+        "p95": 60.59,
+        "p99": 60.66
+      },
+      "pss_mb": {
+        "n": 30,
+        "mean": 56.91,
+        "std": 6.0,
+        "ci95": 2.24,
+        "ci_method": "Student-t (df=29, alpha=0.05)",
+        "p50": 60.03,
+        "p95": 60.59,
+        "p99": 60.65
+      }
+    }
+  },
+  "warm_inference": {
+    "containerd_ort_cpp_1t": {
+      "threads": 1,
+      "e2e_ms": {
+        "n": 50,
+        "mean": 83.53,
+        "std": 15.32,
+        "ci95": 4.35,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 78.06,
+        "p95": 123.57,
+        "p99": 125.85
+      },
+      "inference_ms": {
+        "n": 50,
+        "mean": 43.37,
+        "std": 8.01,
+        "ci95": 2.28,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 40.2,
+        "p95": 64.69,
+        "p99": 65.84
+      },
+      "rss_mb": 60.52,
+      "pss_mb": 60.52,
+      "sample_output": {
+        "class_id": 111,
+        "confidence": 5.138734,
+        "inference_ms": 37.966
+      }
+    },
+    "containerd_ort_cpp_4t": {
+      "threads": 4,
+      "e2e_ms": {
+        "n": 50,
+        "mean": 123.77,
+        "std": 19.55,
+        "ci95": 5.56,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 116.33,
+        "p95": 181.09,
+        "p99": 187.22
+      },
+      "inference_ms": {
+        "n": 50,
+        "mean": 19.62,
+        "std": 5.83,
+        "ci95": 1.66,
+        "ci_method": "Student-t (df=49, alpha=0.05)",
+        "p50": 18.83,
+        "p95": 23.79,
+        "p99": 52.29
+      },
+      "rss_mb": 67.79,
+      "pss_mb": 67.78,
+      "sample_output": {
+        "class_id": 111,
+        "confidence": 5.138734,
+        "inference_ms": 18.833
+      }
+    }
+  }
+}

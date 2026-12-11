@@ -1,0 +1,41 @@
+{
+  "native_onnxruntime_1t": {
+    "intra_threads": 1,
+    "model_load_ms": 199.28,
+    "inference_ms": {
+      "n": 50,
+      "mean": 39.79,
+      "std": 4.6,
+      "ci95": 1.27,
+      "p50": 38.52,
+      "p95": 42.58,
+      "p99": 66.89
+    },
+    "rss_mb": 108.34,
+    "pss_mb": 102.37,
+    "class_id": 111,
+    "confidence": 5.138734
+  },
+  "native_onnxruntime_4t": {
+    "intra_threads": 4,
+    "model_load_ms": 144.7,
+    "inference_ms": {
+      "n": 50,
+      "mean": 12.48,
+      "std": 1.26,
+      "ci95": 0.35,
+      "p50": 12.11,
+      "p95": 15.06,
+      "p99": 15.56
+    },
+    "rss_mb": 116.44,
+    "pss_mb": 110.47,
+    "class_id": 111,
+    "confidence": 5.138734
+  },
+  "wasmtime_wasinn": {
+    "status": "unsupported_in_prebuilt_wasmtime_cli",
+    "wasm_size_kb": 133.1,
+    "stderr": "thread 'main' (1) panicked at src/main.rs:67:10:\nwasi-nn GraphBuilder failed: BackendError(UnsupportedOperation)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nError: failed to run main module `/home/iiitb/wasm-vs-docker/workers/wasinn-worker/target/wasm32-wasip1/release/wasinn-worker.wasm`\n\nCaused by:\n    0: failed to invoke command default\n    1: error while executing at wasm backtrace:\n    0:  0x14a49 - <unknown>!<wasm function 239>\n    1:  0x12e95 - <unknown>!<wasm function 183>\n    2:  0x12e8b - <unknown>!<wasm function 182>\n    3:  0x10fad - <unknown>!<wasm"
+  }
+}
