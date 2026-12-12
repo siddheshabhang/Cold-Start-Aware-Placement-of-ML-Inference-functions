@@ -41,7 +41,7 @@ This paper makes three contributions:
 \begin{itemize}
     \item \emph{Controlled Linux Runtime Characterization (Section~\ref{sec:microbench}):} Using identical pure-Rust MobileNetV2 workers (\texttt{tract-onnx}) and identical Linux \texttt{/proc/<pid>/smaps\_rollup} memory accounting, we quantify cold-start breakdowns (runtime init vs.\ model load), warm real-tensor inference, and RSS/PSS across Wasmtime (JIT, AOT, no-SIMD, \texttt{+simd128}), direct \texttt{crun}/\texttt{runc}, \texttt{containerd}+\texttt{runc} (with \texttt{mimalloc}), and a \texttt{containerd} native ONNX Runtime container baseline. We show that \texttt{musl}'s default allocator creates a $2.4\times$ model-loading artifact that, once eliminated with \texttt{mimalloc}, reverses the cold-start advantage in favor of direct \texttt{crun}.
     \item \emph{Lightweight Multi-Function Placement Gateway (Section~\ref{sec:design}):} We implement a single-binary Go gateway with per-function warm matching, global memory-budget LRU eviction, scale-to-zero reaping, live \texttt{/proc} RSS sampling, and five placement policies without Kubernetes or Knative overhead.
-    \item \emph{10-Seed Real Azure Trace Evaluation (Section~\ref{sec:azure}):} We evaluate all five policies across 15 competing real HTTP functions from the Microsoft Azure Functions 2019 trace (2,000 real-tensor requests per run $\times$ 10 seeds = 100,000 total requests, 0 errors) under a 250\,MB memory budget with symmetric pool limits and exact Student-$t$ 95\% confidence intervals.
+    \item \emph{10-Seed Real Azure Trace \& Budget-Sweep Evaluation (Section~\ref{sec:azure}):} We evaluate five placement policies across 15 competing real HTTP functions from the Microsoft Azure Functions 2019 trace (2,000 real-tensor requests per run $\times$ 10 seeds = 100,000 total requests, 0 errors) under a 250\,MB memory budget with symmetric pool limits and exact Student-$t$ 95\% confidence intervals, plus a 150--1,000\,MB memory-budget sweep (adding compact \texttt{all-container-musl}) and an EWMA prewarm-rate sweep.
 \end{itemize}
 
 The complete source code, scripts, and benchmark logs are publicly available at \url{https://github.com/siddheshabhang/Cold-Start-Aware-Placement-of-ML-Inference-functions}.
@@ -98,12 +98,12 @@ To avoid heavy orchestration stacks such as Kubernetes and Knative, our prototyp
 \subsection{Persistent Warm-Server Protocol}
 In persistent \texttt{--serve} mode, each worker loads and optimizes MobileNetV2 once, emits \texttt{\{"status":"ready","load\_ms":...\}}, and loops reading newline-delimited JSON requests on \texttt{stdin} and writing predictions to \texttt{stdout} until \texttt{stdin} closes upon idle timeout or LRU eviction.
 
-\subsection{Five Placement Policies and Rate-Gating Condition}
+\subsection{Six Placement Policies and Rate-Gating Condition}
 The gateway computes the 1-second sliding-window arrival rate $\lambda_t$ (req/s) and updates an Exponentially Weighted Moving Average every second:
 \begin{equation}
 \text{EWMA}_t = \alpha \cdot \lambda_t + (1 - \alpha) \cdot \text{EWMA}_{t-1}
 \end{equation}
-with $\alpha = 0.2$. The detector exposes two signals: a burst flag ($\lambda_t \ge 2.0$\,req/s and $\lambda_t > 1.8 \cdot \max(\text{EWMA}_t, 1.0)$) and the instantaneous rate $\lambda_t$ against a prewarm threshold $r_{\text{prewarm}}$ (default 1.5\,req/s). Under a shared memory budget (\texttt{--mem-budget-mb}) and symmetric pool caps (\texttt{--max-wasm=8}, \texttt{--max-oci=8}), we evaluate five policies:
+with $\alpha = 0.2$. The detector exposes two signals: a burst flag ($\lambda_t \ge 2.0$\,req/s and $\lambda_t > 1.8 \cdot \max(\text{EWMA}_t, 1.0)$) and the instantaneous rate $\lambda_t$ against a prewarm threshold $r_{\text{prewarm}}$ (default 1.5\,req/s). Under a shared memory budget (\texttt{--mem-budget-mb}) and symmetric pool caps (\texttt{--max-wasm}, \texttt{--max-oci}), we evaluate six policies:
 \begin{itemize}
     \item \texttt{all-wasm}: Wasmtime AOT (\texttt{+simd128}) workers with 15\,s scale-to-zero and LRU eviction.
     \item \texttt{all-container}: \texttt{containerd}+\texttt{runc} (\texttt{tract}+\texttt{mimalloc}) workers with 15\,s scale-to-zero and LRU eviction.
@@ -145,9 +145,9 @@ Direct \texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 372.8 $\pm$ 12.5 & 3
 Wasmtime AOT (\texttt{tract}, \texttt{+simd128}, \texttt{.cwasm}) & 480.1 $\pm$ 16.5 & 460.7 / 570.1 & 25.3 & 454.8 & 74.0 & 71.9 \\
 Wasmtime AOT (\texttt{tract}, no SIMD, \texttt{.cwasm}) & 494.1 $\pm$ 18.2 & 508.7 / 600.3 & 25.8 & 468.3 & 73.5 & 71.4 \\
 \texttt{containerd} + \texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 603.4 $\pm$ 23.3 & 616.3 / 731.6 & 316.2 & 287.2 & 86.4 & 86.4 \\
+\texttt{containerd} + \texttt{runc} (C++ ONNX Runtime, slim, 1T) & 624.6 $\pm$ 25.7 & 630.0 / 760.4 & 318.2 & 306.4 & 56.9 & 56.9 \\
 Wasmtime JIT (\texttt{tract}, no SIMD, \texttt{.wasm}) & 839.1 $\pm$ 15.8 & 842.0 / 930.0 & 422.7 & 416.4 & 90.2 & 88.1 \\
 \texttt{containerd} + \texttt{runc} (Python + ONNX Runtime, \texttt{ubuntu:24.04}, 1T) & 961.5 $\pm$ 37.5 & 963.4 / 1129.9 & 712.7 & 248.7 & 103.2 & 94.7 \\
-\texttt{containerd} + \texttt{runc} (C++ ONNX Runtime, slim, 1T) & 624.6 $\pm$ 25.7 & 630.0 / 760.4 & 318.2 & 306.4 & 56.9 & 56.9 \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -184,7 +184,7 @@ Direct \texttt{crun} (\texttt{tract} + \texttt{mimalloc}) & 320.7 $\pm$ 8.7 & 30
 \texttt{containerd}+\texttt{runc} (\texttt{tract} + \texttt{mimalloc}) & 324.4 $\pm$ 10.9 & 306.1 / 424.4 & $1.01\times$ & 60.8 \\
 \texttt{containerd}+\texttt{runc} (Python + ONNX Runtime, 1T) & 51.2 $\pm$ 3.8 & 47.8 / 95.2 & $6.26\times$ faster & 103.7 \\
 \texttt{containerd}+\texttt{runc} (Python + ONNX Runtime, 4T) & 13.9 $\pm$ 0.9 & 12.9 / 32.0 & $23.1\times$ faster & 103.9 \\
-\texttt{containerd}+\texttt{runc} (C++ ONNX Runtime, slim, 1T) & 43.4 $\pm$ 2.3 & 40.2 / 65.8 & $7.40\times$ faster & 60.5 \\
+\texttt{containerd}+\texttt{runc} (C++ ONNX Runtime, slim, 1T) & 43.4 $\pm$ 2.3 & 40.2 / 65.8 & $7.39\times$ faster & 60.5 \\
 \texttt{containerd}+\texttt{runc} (C++ ONNX Runtime, slim, 4T) & 19.6 $\pm$ 1.7 & 18.8 / 52.3 & $16.3\times$ faster & 67.8 \\
 \bottomrule
 \end{tabular}
@@ -197,7 +197,7 @@ Direct \texttt{crun} (\texttt{tract} + \texttt{mimalloc}) & 320.7 $\pm$ 8.7 & 30
 \label{fig:warmmem}
 \end{figure*}
 
-Enabling \texttt{+simd128} cuts pure-WASM warm inference by 37\% (834.0 to 524.7\,ms), leaving a $1.64\times$ gap against native \texttt{crun} (\texttt{tract}+\texttt{mimalloc}, 320.7\,ms). Importantly, WASI-NN was \emph{not} directly measured: although our \texttt{wasi-nn} Rust guest compiled cleanly to 133.1\,KB, probing \texttt{wasmtime 51.0.0 -S nn} returned \texttt{BackendError(UnsupportedOperation)} because prebuilt Wasmtime CLI binaries do not bundle an ONNX backend. Instead, Table~\ref{tab:warm} reports Native ONNX Runtime inside \texttt{containerd}+\texttt{runc} plainly: it runs $6.26\times$ faster than native \texttt{tract} on 1 thread (51.2\,ms) and $23.1\times$ faster on 4 threads (13.9\,ms)---$10.3\times$ to $37.8\times$ faster than WASM \texttt{+simd128}---at 103.7--103.9\,MB RSS.
+Enabling \texttt{+simd128} cuts pure-WASM warm inference by 37\% (834.0 to 524.7\,ms), leaving a $1.64\times$ gap against native \texttt{crun} (\texttt{tract}+\texttt{mimalloc}, 320.7\,ms). Importantly, WASI-NN was \emph{not} directly measured: although our \texttt{wasi-nn} Rust guest compiled cleanly to 133.1\,KB, probing \texttt{wasmtime 51.0.0 -S nn} returned \texttt{BackendError(UnsupportedOperation)} because prebuilt Wasmtime CLI binaries do not bundle an ONNX backend. Instead, Table~\ref{tab:warm} reports both ONNX Runtime container baselines plainly: Python + ONNX Runtime (\texttt{ubuntu:24.04}) runs $6.26\times$ faster than native \texttt{tract} on 1 thread (51.2\,ms) and $23.1\times$ faster on 4 threads (13.9\,ms) at 103.7--103.9\,MB RSS, while the compiled C++ ONNX Runtime worker (\texttt{debian:trixie-slim}, shown in Fig.~\ref{fig:warmmem}) achieves 43.4\,ms (1T, $7.39\times$ faster than \texttt{crun} \texttt{tract}, $12.1\times$ faster than WASM \texttt{+simd128}) and 19.6\,ms (4T, $16.3\times$ faster than \texttt{crun} \texttt{tract}, $26.7\times$ faster than WASM \texttt{+simd128}) at only 60.5--67.8\,MB warm RSS.
 
 % ============================================================================
 \section{Multi-Function Real Azure Trace Evaluation}
@@ -219,7 +219,7 @@ Table~\ref{tab:phase2}, Fig.~\ref{fig:azurelat}, and Fig.~\ref{fig:azurecdf} sum
 \midrule
 \texttt{all-wasm} (AOT \texttt{+simd128}) & 1021.9 $\pm$ 6.4 & 1717.8 $\pm$ 55.6 & 2754.8 $\pm$ 82.6 & 73.4 $\pm$ 0.9 & 1061.7 $\pm$ 4.8 & 74.2 $\pm$ 0.0 \\
 \texttt{all-container} (\texttt{containerd}+\texttt{runc}) & 950.5 $\pm$ 6.7 & 1460.9 $\pm$ 67.9 & 2389.7 $\pm$ 127.5 & 70.1 $\pm$ 1.0 & 1001.0 $\pm$ 5.0 & 87.5 $\pm$ 0.3 \\
-\texttt{keep-warm-container} (\texttt{containerd}, LRU) & 950.1 $\pm$ 4.2 & 1472.2 $\pm$ 67.6 & 2348.9 $\pm$ 135.8 & 70.1 $\pm$ 0.9 & 1000.7 $\pm$ 3.9 & 87.4 $\pm$ 0.2 \\
+\texttt{keep-warm-container} (\texttt{containerd}, LRU) & 950.1 $\pm$ 4.2 & 1472.2 $\pm$ 67.6 & 2348.9 $\pm$ 135.8 & 70.0 $\pm$ 0.9 & 1000.7 $\pm$ 3.9 & 87.4 $\pm$ 0.2 \\
 \texttt{hybrid-no-ewma} & 1052.6 $\pm$ 7.5 & 1787.8 $\pm$ 66.9 & 2804.9 $\pm$ 78.3 & 70.2 $\pm$ 0.7 & 1101.5 $\pm$ 6.5 & 74.8 $\pm$ 0.1 \\
 \texttt{hybrid-ewma} ($r_{\text{prewarm}}=1.5$\,req/s) & 1038.0 $\pm$ 8.4 & 1737.0 $\pm$ 53.2 & 2841.8 $\pm$ 131.9 & 75.4 $\pm$ 0.9 & 1077.5 $\pm$ 5.2 & 75.0 $\pm$ 0.1 \\
 \bottomrule
@@ -250,11 +250,11 @@ Three clear, statistically separated conclusions follow from Table~\ref{tab:phas
 \end{enumerate}
 
 \subsection{Memory-Budget Sweep, Compact \texttt{musl} Arm, Live Workers, and EWMA Sensitivity}
-To evaluate placement beyond the memory-starved 250\,MB regime and quantify the \texttt{mimalloc}-versus-\texttt{musl} memory trade-off, we sweep the memory budget across $\{150, 250, 400, 1000\}$\,MB across all five policies plus the compact \texttt{all-container-musl} arm (23.4\,MB RSS), using 1,000-request / 300\,s (3.33\,req/s) slices across 3 seeds (\texttt{42, 101, 202}) with \texttt{--max-wasm=16 --max-oci=16} and per-request live-worker and pool-RSS logging (Table~\ref{tab:sweep} and Fig.~\ref{fig:sweep}).
+To evaluate placement beyond the memory-starved 250\,MB regime and quantify the \texttt{mimalloc}-versus-\texttt{musl} memory trade-off, we sweep the memory budget across $\{150, 250, 400, 1000\}$\,MB across all five policies plus the compact \texttt{all-container-musl} arm (23.4\,MB RSS), using $\approx$1,000-request / 300\,s (3.33\,req/s) slices across 3 seeds (\texttt{42, 101, 202}) with \texttt{--max-wasm=16 --max-oci=16} and per-request live-worker and pool-RSS logging (Table~\ref{tab:sweep} and Fig.~\ref{fig:sweep}). Raising the per-pool concurrency cap from 8 (Table~\ref{tab:phase2}) to 16 prevents artificial pool-cap throttling at 1,000\,MB and also eliminates the $>8$-worker burst queueing seen in Table~\ref{tab:phase2}, explaining why 250\,MB p95 latencies are lower in Table~\ref{tab:sweep} ($\approx$1.17--1.19\,s) than in Table~\ref{tab:phase2} ($\approx$1.46--1.72\,s) while p50 and cold-start rates remain consistent.
 
 \begin{table*}[t]
 \centering
-\caption{Memory-Budget Sweep Across 150--1,000\,MB (3 Seeds, 1,000 Reqs/Run, 3.33\,req/s; Showing p50 / p95 (ms), Cold Rate (\%), and Mean Live Workers)}
+\caption{Memory-Budget Sweep Across 150--1,000\,MB (3 Seeds, $\approx$1,000 Reqs/Run, 3.33\,req/s, Pool Cap 16; Showing p50 / p95 (ms), Cold Rate (\%), and Mean Live Workers)}
 \label{tab:sweep}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lcccc@{}}
