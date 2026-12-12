@@ -1,0 +1,2185 @@
+{
+  "budgets_mb": [
+    150,
+    250,
+    400,
+    1000
+  ],
+  "seeds": [
+    42,
+    101,
+    202
+  ],
+  "budget_sweep": {
+    "150": {
+      "all-wasm": {
+        "p50_ms": {
+          "mean": 995.58,
+          "ci95": 5.63
+        },
+        "p95_ms": {
+          "mean": 1173.75,
+          "ci95": 8.41
+        },
+        "p99_ms": {
+          "mean": 1257.34,
+          "ci95": 16.76
+        },
+        "cold_rate_pct": {
+          "mean": 76.89,
+          "ci95": 2.53
+        },
+        "cold_p50_ms": {
+          "mean": 1018.62,
+          "ci95": 11.89
+        },
+        "cold_p99_ms": {
+          "mean": 1274.15,
+          "ci95": 25.75
+        },
+        "burst_p99_ms": {
+          "mean": 1269.65,
+          "ci95": 19.61
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.19,
+          "ci95": 0.03
+        },
+        "peak_rss_mb": {
+          "mean": 74.87,
+          "ci95": 0.09
+        },
+        "mean_live_workers": {
+          "mean": 5.48,
+          "ci95": 1.06
+        },
+        "max_live_workers": {
+          "mean": 15.0,
+          "ci95": 2.48
+        },
+        "mean_pool_rss_mb": {
+          "mean": 406.6,
+          "ci95": 78.08
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1115.24,
+          "ci95": 188.47
+        },
+        "wasm_share_pct": {
+          "mean": 100.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          997.85,
+          995.57,
+          993.32
+        ],
+        "per_seed_p95_ms": [
+          1175.29,
+          1169.87,
+          1176.09
+        ],
+        "per_seed_p99_ms": [
+          1264.35,
+          1250.89,
+          1256.77
+        ]
+      },
+      "all-container": {
+        "p50_ms": {
+          "mean": 961.83,
+          "ci95": 36.05
+        },
+        "p95_ms": {
+          "mean": 1209.67,
+          "ci95": 180.41
+        },
+        "p99_ms": {
+          "mean": 1358.4,
+          "ci95": 345.61
+        },
+        "cold_rate_pct": {
+          "mean": 78.76,
+          "ci95": 2.4
+        },
+        "cold_p50_ms": {
+          "mean": 995.61,
+          "ci95": 40.51
+        },
+        "cold_p99_ms": {
+          "mean": 1381.4,
+          "ci95": 342.79
+        },
+        "burst_p99_ms": {
+          "mean": 1387.77,
+          "ci95": 376.7
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 88.74,
+          "ci95": 0.15
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 4.73,
+          "ci95": 0.75
+        },
+        "max_live_workers": {
+          "mean": 14.0,
+          "ci95": 6.57
+        },
+        "mean_pool_rss_mb": {
+          "mean": 423.36,
+          "ci95": 67.99
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1281.26,
+          "ci95": 600.55
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          974.26,
+          965.34,
+          945.88
+        ],
+        "per_seed_p95_ms": [
+          1274.03,
+          1224.04,
+          1130.93
+        ],
+        "per_seed_p99_ms": [
+          1471.73,
+          1400.34,
+          1203.13
+        ]
+      },
+      "all-container-musl": {
+        "p50_ms": {
+          "mean": 1422.02,
+          "ci95": 26.83
+        },
+        "p95_ms": {
+          "mean": 1852.54,
+          "ci95": 279.0
+        },
+        "p99_ms": {
+          "mean": 2109.43,
+          "ci95": 212.4
+        },
+        "cold_rate_pct": {
+          "mean": 67.27,
+          "ci95": 3.78
+        },
+        "cold_p50_ms": {
+          "mean": 1491.73,
+          "ci95": 48.56
+        },
+        "cold_p99_ms": {
+          "mean": 2137.62,
+          "ci95": 191.55
+        },
+        "burst_p99_ms": {
+          "mean": 2130.15,
+          "ci95": 211.9
+        },
+        "throughput_rps": {
+          "mean": 3.34,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 27.89,
+          "ci95": 0.13
+        },
+        "peak_rss_mb": {
+          "mean": 31.76,
+          "ci95": 0.18
+        },
+        "mean_live_workers": {
+          "mean": 6.24,
+          "ci95": 0.44
+        },
+        "max_live_workers": {
+          "mean": 15.33,
+          "ci95": 2.87
+        },
+        "mean_pool_rss_mb": {
+          "mean": 171.39,
+          "ci95": 11.57
+        },
+        "peak_pool_rss_mb": {
+          "mean": 423.06,
+          "ci95": 73.2
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1430.05,
+          1426.27,
+          1409.74
+        ],
+        "per_seed_p95_ms": [
+          1928.78,
+          1905.27,
+          1723.56
+        ],
+        "per_seed_p99_ms": [
+          2199.72,
+          2098.89,
+          2029.69
+        ]
+      },
+      "keep-warm-container": {
+        "p50_ms": {
+          "mean": 954.63,
+          "ci95": 9.02
+        },
+        "p95_ms": {
+          "mean": 1184.91,
+          "ci95": 79.07
+        },
+        "p99_ms": {
+          "mean": 1428.92,
+          "ci95": 471.92
+        },
+        "cold_rate_pct": {
+          "mean": 77.42,
+          "ci95": 0.83
+        },
+        "cold_p50_ms": {
+          "mean": 990.85,
+          "ci95": 14.46
+        },
+        "cold_p99_ms": {
+          "mean": 1446.34,
+          "ci95": 491.07
+        },
+        "burst_p99_ms": {
+          "mean": 1440.21,
+          "ci95": 480.75
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 88.62,
+          "ci95": 1.34
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 4.76,
+          "ci95": 0.84
+        },
+        "max_live_workers": {
+          "mean": 15.0,
+          "ci95": 4.3
+        },
+        "mean_pool_rss_mb": {
+          "mean": 424.36,
+          "ci95": 69.34
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1348.66,
+          "ci95": 360.97
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          957.43,
+          955.94,
+          950.53
+        ],
+        "per_seed_p95_ms": [
+          1209.71,
+          1196.01,
+          1149.02
+        ],
+        "per_seed_p99_ms": [
+          1440.12,
+          1613.05,
+          1233.6
+        ]
+      },
+      "hybrid-no-ewma": {
+        "p50_ms": {
+          "mean": 1020.88,
+          "ci95": 9.04
+        },
+        "p95_ms": {
+          "mean": 1255.76,
+          "ci95": 51.87
+        },
+        "p99_ms": {
+          "mean": 1431.63,
+          "ci95": 132.44
+        },
+        "cold_rate_pct": {
+          "mean": 74.18,
+          "ci95": 1.37
+        },
+        "cold_p50_ms": {
+          "mean": 1066.52,
+          "ci95": 15.95
+        },
+        "cold_p99_ms": {
+          "mean": 1459.66,
+          "ci95": 163.41
+        },
+        "burst_p99_ms": {
+          "mean": 1457.95,
+          "ci95": 175.88
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.73,
+          "ci95": 0.12
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 5.92,
+          "ci95": 0.88
+        },
+        "max_live_workers": {
+          "mean": 16.67,
+          "ci95": 1.43
+        },
+        "mean_pool_rss_mb": {
+          "mean": 445.39,
+          "ci95": 64.73
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1254.5,
+          "ci95": 112.52
+        },
+        "wasm_share_pct": {
+          "mean": 91.23,
+          "ci95": 1.41
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1024.6,
+          1020.72,
+          1017.33
+        ],
+        "per_seed_p95_ms": [
+          1279.61,
+          1246.86,
+          1240.8
+        ],
+        "per_seed_p99_ms": [
+          1489.7,
+          1384.89,
+          1420.31
+        ]
+      },
+      "hybrid-ewma": {
+        "p50_ms": {
+          "mean": 1007.99,
+          "ci95": 22.66
+        },
+        "p95_ms": {
+          "mean": 1205.83,
+          "ci95": 22.17
+        },
+        "p99_ms": {
+          "mean": 1316.88,
+          "ci95": 97.13
+        },
+        "cold_rate_pct": {
+          "mean": 79.36,
+          "ci95": 2.24
+        },
+        "cold_p50_ms": {
+          "mean": 1033.3,
+          "ci95": 35.24
+        },
+        "cold_p99_ms": {
+          "mean": 1334.69,
+          "ci95": 67.92
+        },
+        "burst_p99_ms": {
+          "mean": 1322.98,
+          "ci95": 92.61
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.98,
+          "ci95": 0.38
+        },
+        "peak_rss_mb": {
+          "mean": 92.71,
+          "ci95": 0.01
+        },
+        "mean_live_workers": {
+          "mean": 5.44,
+          "ci95": 0.82
+        },
+        "max_live_workers": {
+          "mean": 15.0,
+          "ci95": 4.3
+        },
+        "mean_pool_rss_mb": {
+          "mean": 408.04,
+          "ci95": 60.22
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1114.76,
+          "ci95": 328.24
+        },
+        "wasm_share_pct": {
+          "mean": 95.23,
+          "ci95": 1.88
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1018.47,
+          1003.65,
+          1001.85
+        ],
+        "per_seed_p95_ms": [
+          1198.83,
+          1215.88,
+          1202.77
+        ],
+        "per_seed_p99_ms": [
+          1303.2,
+          1360.98,
+          1286.46
+        ]
+      }
+    },
+    "250": {
+      "all-wasm": {
+        "p50_ms": {
+          "mean": 993.31,
+          "ci95": 18.08
+        },
+        "p95_ms": {
+          "mean": 1167.72,
+          "ci95": 6.36
+        },
+        "p99_ms": {
+          "mean": 1266.41,
+          "ci95": 84.59
+        },
+        "cold_rate_pct": {
+          "mean": 73.45,
+          "ci95": 2.61
+        },
+        "cold_p50_ms": {
+          "mean": 1019.66,
+          "ci95": 10.66
+        },
+        "cold_p99_ms": {
+          "mean": 1281.63,
+          "ci95": 103.66
+        },
+        "burst_p99_ms": {
+          "mean": 1274.11,
+          "ci95": 71.71
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.21,
+          "ci95": 0.01
+        },
+        "peak_rss_mb": {
+          "mean": 74.9,
+          "ci95": 0.01
+        },
+        "mean_live_workers": {
+          "mean": 5.54,
+          "ci95": 1.04
+        },
+        "max_live_workers": {
+          "mean": 13.67,
+          "ci95": 5.17
+        },
+        "mean_pool_rss_mb": {
+          "mean": 410.85,
+          "ci95": 77.48
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1017.56,
+          "ci95": 387.55
+        },
+        "wasm_share_pct": {
+          "mean": 100.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1001.33,
+          987.12,
+          991.49
+        ],
+        "per_seed_p95_ms": [
+          1170.36,
+          1165.25,
+          1167.56
+        ],
+        "per_seed_p99_ms": [
+          1304.63,
+          1255.29,
+          1239.31
+        ]
+      },
+      "all-container": {
+        "p50_ms": {
+          "mean": 950.85,
+          "ci95": 17.26
+        },
+        "p95_ms": {
+          "mean": 1184.12,
+          "ci95": 136.67
+        },
+        "p99_ms": {
+          "mean": 1326.55,
+          "ci95": 237.39
+        },
+        "cold_rate_pct": {
+          "mean": 73.31,
+          "ci95": 2.79
+        },
+        "cold_p50_ms": {
+          "mean": 994.21,
+          "ci95": 17.52
+        },
+        "cold_p99_ms": {
+          "mean": 1357.19,
+          "ci95": 271.09
+        },
+        "burst_p99_ms": {
+          "mean": 1359.19,
+          "ci95": 295.11
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 87.59,
+          "ci95": 0.77
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 4.92,
+          "ci95": 0.88
+        },
+        "max_live_workers": {
+          "mean": 13.33,
+          "ci95": 5.74
+        },
+        "mean_pool_rss_mb": {
+          "mean": 434.04,
+          "ci95": 77.08
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1189.18,
+          "ci95": 390.23
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          956.02,
+          953.57,
+          942.95
+        ],
+        "per_seed_p95_ms": [
+          1242.27,
+          1177.21,
+          1132.89
+        ],
+        "per_seed_p99_ms": [
+          1397.57,
+          1364.18,
+          1217.9
+        ]
+      },
+      "all-container-musl": {
+        "p50_ms": {
+          "mean": 1317.88,
+          "ci95": 94.85
+        },
+        "p95_ms": {
+          "mean": 1806.95,
+          "ci95": 332.65
+        },
+        "p99_ms": {
+          "mean": 2036.87,
+          "ci95": 514.08
+        },
+        "cold_rate_pct": {
+          "mean": 52.04,
+          "ci95": 3.89
+        },
+        "cold_p50_ms": {
+          "mean": 1498.79,
+          "ci95": 63.27
+        },
+        "cold_p99_ms": {
+          "mean": 2085.79,
+          "ci95": 486.81
+        },
+        "burst_p99_ms": {
+          "mean": 2073.44,
+          "ci95": 498.4
+        },
+        "throughput_rps": {
+          "mean": 3.34,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 27.43,
+          "ci95": 0.08
+        },
+        "peak_rss_mb": {
+          "mean": 31.76,
+          "ci95": 0.08
+        },
+        "mean_live_workers": {
+          "mean": 9.27,
+          "ci95": 0.08
+        },
+        "max_live_workers": {
+          "mean": 15.67,
+          "ci95": 1.43
+        },
+        "mean_pool_rss_mb": {
+          "mean": 246.02,
+          "ci95": 3.25
+        },
+        "peak_pool_rss_mb": {
+          "mean": 438.01,
+          "ci95": 57.27
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1339.21,
+          1340.64,
+          1273.8
+        ],
+        "per_seed_p95_ms": [
+          1897.03,
+          1870.75,
+          1653.07
+        ],
+        "per_seed_p99_ms": [
+          2195.52,
+          2112.3,
+          1802.79
+        ]
+      },
+      "keep-warm-container": {
+        "p50_ms": {
+          "mean": 948.32,
+          "ci95": 30.9
+        },
+        "p95_ms": {
+          "mean": 1194.21,
+          "ci95": 192.77
+        },
+        "p99_ms": {
+          "mean": 1332.95,
+          "ci95": 209.79
+        },
+        "cold_rate_pct": {
+          "mean": 73.41,
+          "ci95": 1.92
+        },
+        "cold_p50_ms": {
+          "mean": 987.53,
+          "ci95": 37.88
+        },
+        "cold_p99_ms": {
+          "mean": 1359.21,
+          "ci95": 198.97
+        },
+        "burst_p99_ms": {
+          "mean": 1362.94,
+          "ci95": 185.51
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 87.74,
+          "ci95": 1.08
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 4.88,
+          "ci95": 1.22
+        },
+        "max_live_workers": {
+          "mean": 13.67,
+          "ci95": 6.25
+        },
+        "mean_pool_rss_mb": {
+          "mean": 431.31,
+          "ci95": 105.43
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1248.98,
+          "ci95": 561.6
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          962.52,
+          943.11,
+          939.34
+        ],
+        "per_seed_p95_ms": [
+          1281.96,
+          1166.04,
+          1134.63
+        ],
+        "per_seed_p99_ms": [
+          1429.83,
+          1294.18,
+          1274.85
+        ]
+      },
+      "hybrid-no-ewma": {
+        "p50_ms": {
+          "mean": 1023.12,
+          "ci95": 25.93
+        },
+        "p95_ms": {
+          "mean": 1264.23,
+          "ci95": 86.56
+        },
+        "p99_ms": {
+          "mean": 1370.47,
+          "ci95": 133.34
+        },
+        "cold_rate_pct": {
+          "mean": 72.04,
+          "ci95": 7.83
+        },
+        "cold_p50_ms": {
+          "mean": 1073.66,
+          "ci95": 9.47
+        },
+        "cold_p99_ms": {
+          "mean": 1390.95,
+          "ci95": 126.38
+        },
+        "burst_p99_ms": {
+          "mean": 1374.67,
+          "ci95": 134.98
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.71,
+          "ci95": 0.07
+        },
+        "peak_rss_mb": {
+          "mean": 92.79,
+          "ci95": 0.17
+        },
+        "mean_live_workers": {
+          "mean": 6.0,
+          "ci95": 0.89
+        },
+        "max_live_workers": {
+          "mean": 15.67,
+          "ci95": 3.79
+        },
+        "mean_pool_rss_mb": {
+          "mean": 452.18,
+          "ci95": 67.17
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1180.51,
+          "ci95": 288.97
+        },
+        "wasm_share_pct": {
+          "mean": 88.07,
+          "ci95": 7.43
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1034.3,
+          1021.43,
+          1013.63
+        ],
+        "per_seed_p95_ms": [
+          1293.69,
+          1273.24,
+          1225.77
+        ],
+        "per_seed_p99_ms": [
+          1387.62,
+          1413.47,
+          1310.31
+        ]
+      },
+      "hybrid-ewma": {
+        "p50_ms": {
+          "mean": 1004.14,
+          "ci95": 5.91
+        },
+        "p95_ms": {
+          "mean": 1218.85,
+          "ci95": 32.82
+        },
+        "p99_ms": {
+          "mean": 1341.5,
+          "ci95": 104.58
+        },
+        "cold_rate_pct": {
+          "mean": 77.15,
+          "ci95": 0.68
+        },
+        "cold_p50_ms": {
+          "mean": 1037.65,
+          "ci95": 15.25
+        },
+        "cold_p99_ms": {
+          "mean": 1362.82,
+          "ci95": 139.13
+        },
+        "burst_p99_ms": {
+          "mean": 1360.81,
+          "ci95": 161.85
+        },
+        "throughput_rps": {
+          "mean": 3.34,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 75.33,
+          "ci95": 0.31
+        },
+        "peak_rss_mb": {
+          "mean": 92.82,
+          "ci95": 0.01
+        },
+        "mean_live_workers": {
+          "mean": 5.57,
+          "ci95": 0.84
+        },
+        "max_live_workers": {
+          "mean": 14.67,
+          "ci95": 5.74
+        },
+        "mean_pool_rss_mb": {
+          "mean": 420.43,
+          "ci95": 60.5
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1091.46,
+          "ci95": 428.95
+        },
+        "wasm_share_pct": {
+          "mean": 92.23,
+          "ci95": 2.96
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1005.59,
+          1001.39,
+          1005.43
+        ],
+        "per_seed_p95_ms": [
+          1228.75,
+          1203.85,
+          1223.96
+        ],
+        "per_seed_p99_ms": [
+          1370.34,
+          1293.19,
+          1360.97
+        ]
+      }
+    },
+    "400": {
+      "all-wasm": {
+        "p50_ms": {
+          "mean": 978.87,
+          "ci95": 23.67
+        },
+        "p95_ms": {
+          "mean": 1164.55,
+          "ci95": 59.12
+        },
+        "p99_ms": {
+          "mean": 1275.71,
+          "ci95": 70.97
+        },
+        "cold_rate_pct": {
+          "mean": 66.13,
+          "ci95": 2.97
+        },
+        "cold_p50_ms": {
+          "mean": 1017.76,
+          "ci95": 38.93
+        },
+        "cold_p99_ms": {
+          "mean": 1301.34,
+          "ci95": 57.61
+        },
+        "burst_p99_ms": {
+          "mean": 1284.51,
+          "ci95": 85.6
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.24,
+          "ci95": 0.04
+        },
+        "peak_rss_mb": {
+          "mean": 74.89,
+          "ci95": 0.03
+        },
+        "mean_live_workers": {
+          "mean": 6.24,
+          "ci95": 1.06
+        },
+        "max_live_workers": {
+          "mean": 14.67,
+          "ci95": 5.74
+        },
+        "mean_pool_rss_mb": {
+          "mean": 463.46,
+          "ci95": 78.55
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1092.16,
+          "ci95": 426.28
+        },
+        "wasm_share_pct": {
+          "mean": 100.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          989.45,
+          976.18,
+          970.97
+        ],
+        "per_seed_p95_ms": [
+          1191.57,
+          1155.4,
+          1146.69
+        ],
+        "per_seed_p99_ms": [
+          1308.1,
+          1264.95,
+          1254.09
+        ]
+      },
+      "all-container": {
+        "p50_ms": {
+          "mean": 920.87,
+          "ci95": 31.15
+        },
+        "p95_ms": {
+          "mean": 1179.09,
+          "ci95": 117.88
+        },
+        "p99_ms": {
+          "mean": 1342.76,
+          "ci95": 279.18
+        },
+        "cold_rate_pct": {
+          "mean": 65.16,
+          "ci95": 3.77
+        },
+        "cold_p50_ms": {
+          "mean": 991.19,
+          "ci95": 30.11
+        },
+        "cold_p99_ms": {
+          "mean": 1401.14,
+          "ci95": 341.41
+        },
+        "burst_p99_ms": {
+          "mean": 1401.14,
+          "ci95": 341.41
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 85.63,
+          "ci95": 1.76
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 5.46,
+          "ci95": 0.61
+        },
+        "max_live_workers": {
+          "mean": 13.67,
+          "ci95": 5.17
+        },
+        "mean_pool_rss_mb": {
+          "mean": 469.26,
+          "ci95": 61.41
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1251.27,
+          "ci95": 458.63
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          935.35,
+          913.48,
+          913.79
+        ],
+        "per_seed_p95_ms": [
+          1229.84,
+          1171.6,
+          1135.82
+        ],
+        "per_seed_p99_ms": [
+          1412.79,
+          1402.36,
+          1213.13
+        ]
+      },
+      "all-container-musl": {
+        "p50_ms": {
+          "mean": 551.86,
+          "ci95": 36.43
+        },
+        "p95_ms": {
+          "mean": 1766.57,
+          "ci95": 387.35
+        },
+        "p99_ms": {
+          "mean": 1964.15,
+          "ci95": 466.77
+        },
+        "cold_rate_pct": {
+          "mean": 41.68,
+          "ci95": 2.98
+        },
+        "cold_p50_ms": {
+          "mean": 1506.71,
+          "ci95": 61.52
+        },
+        "cold_p99_ms": {
+          "mean": 2027.66,
+          "ci95": 481.12
+        },
+        "burst_p99_ms": {
+          "mean": 1987.47,
+          "ci95": 516.44
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 27.14,
+          "ci95": 0.2
+        },
+        "peak_rss_mb": {
+          "mean": 31.81,
+          "ci95": 0.04
+        },
+        "mean_live_workers": {
+          "mean": 13.4,
+          "ci95": 0.7
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 347.06,
+          "ci95": 15.81
+        },
+        "peak_pool_rss_mb": {
+          "mean": 447.05,
+          "ci95": 12.62
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          561.1,
+          559.53,
+          534.95
+        ],
+        "per_seed_p95_ms": [
+          1939.86,
+          1722.24,
+          1637.6
+        ],
+        "per_seed_p99_ms": [
+          2173.84,
+          1907.58,
+          1811.04
+        ]
+      },
+      "keep-warm-container": {
+        "p50_ms": {
+          "mean": 922.17,
+          "ci95": 20.57
+        },
+        "p95_ms": {
+          "mean": 1182.43,
+          "ci95": 176.81
+        },
+        "p99_ms": {
+          "mean": 1391.08,
+          "ci95": 435.67
+        },
+        "cold_rate_pct": {
+          "mean": 65.13,
+          "ci95": 3.88
+        },
+        "cold_p50_ms": {
+          "mean": 987.01,
+          "ci95": 15.72
+        },
+        "cold_p99_ms": {
+          "mean": 1425.67,
+          "ci95": 432.57
+        },
+        "burst_p99_ms": {
+          "mean": 1402.94,
+          "ci95": 464.72
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 85.74,
+          "ci95": 1.27
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 5.41,
+          "ci95": 0.69
+        },
+        "max_live_workers": {
+          "mean": 14.33,
+          "ci95": 5.17
+        },
+        "mean_pool_rss_mb": {
+          "mean": 465.87,
+          "ci95": 63.6
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1292.21,
+          "ci95": 565.49
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          931.73,
+          917.3,
+          917.48
+        ],
+        "per_seed_p95_ms": [
+          1244.33,
+          1198.3,
+          1104.66
+        ],
+        "per_seed_p99_ms": [
+          1389.3,
+          1567.35,
+          1216.6
+        ]
+      },
+      "hybrid-no-ewma": {
+        "p50_ms": {
+          "mean": 1009.51,
+          "ci95": 22.95
+        },
+        "p95_ms": {
+          "mean": 1270.33,
+          "ci95": 59.17
+        },
+        "p99_ms": {
+          "mean": 1468.75,
+          "ci95": 280.71
+        },
+        "cold_rate_pct": {
+          "mean": 64.66,
+          "ci95": 3.53
+        },
+        "cold_p50_ms": {
+          "mean": 1078.63,
+          "ci95": 13.2
+        },
+        "cold_p99_ms": {
+          "mean": 1499.38,
+          "ci95": 301.11
+        },
+        "burst_p99_ms": {
+          "mean": 1489.33,
+          "ci95": 323.45
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.43,
+          "ci95": 0.55
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 6.62,
+          "ci95": 0.68
+        },
+        "max_live_workers": {
+          "mean": 16.33,
+          "ci95": 2.87
+        },
+        "mean_pool_rss_mb": {
+          "mean": 497.98,
+          "ci95": 52.43
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1226.92,
+          "ci95": 220.35
+        },
+        "wasm_share_pct": {
+          "mean": 80.87,
+          "ci95": 6.53
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1020.16,
+          1003.68,
+          1004.68
+        ],
+        "per_seed_p95_ms": [
+          1295.91,
+          1266.29,
+          1248.79
+        ],
+        "per_seed_p99_ms": [
+          1599.22,
+          1401.9,
+          1405.13
+        ]
+      },
+      "hybrid-ewma": {
+        "p50_ms": {
+          "mean": 999.76,
+          "ci95": 18.99
+        },
+        "p95_ms": {
+          "mean": 1222.15,
+          "ci95": 30.92
+        },
+        "p99_ms": {
+          "mean": 1327.4,
+          "ci95": 104.73
+        },
+        "cold_rate_pct": {
+          "mean": 71.31,
+          "ci95": 0.85
+        },
+        "cold_p50_ms": {
+          "mean": 1044.34,
+          "ci95": 39.57
+        },
+        "cold_p99_ms": {
+          "mean": 1344.4,
+          "ci95": 105.68
+        },
+        "burst_p99_ms": {
+          "mean": 1332.26,
+          "ci95": 110.92
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 76.03,
+          "ci95": 0.79
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 6.21,
+          "ci95": 1.15
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 475.81,
+          "ci95": 82.29
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1209.73,
+          "ci95": 74.83
+        },
+        "wasm_share_pct": {
+          "mean": 85.3,
+          "ci95": 5.53
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          1007.27,
+          1000.02,
+          991.99
+        ],
+        "per_seed_p95_ms": [
+          1235.65,
+          1219.66,
+          1211.13
+        ],
+        "per_seed_p99_ms": [
+          1374.74,
+          1293.9,
+          1313.55
+        ]
+      }
+    },
+    "1000": {
+      "all-wasm": {
+        "p50_ms": {
+          "mean": 628.97,
+          "ci95": 17.74
+        },
+        "p95_ms": {
+          "mean": 1132.91,
+          "ci95": 56.05
+        },
+        "p99_ms": {
+          "mean": 1213.62,
+          "ci95": 46.05
+        },
+        "cold_rate_pct": {
+          "mean": 39.21,
+          "ci95": 3.93
+        },
+        "cold_p50_ms": {
+          "mean": 1019.1,
+          "ci95": 8.84
+        },
+        "cold_p99_ms": {
+          "mean": 1266.99,
+          "ci95": 117.96
+        },
+        "burst_p99_ms": {
+          "mean": 1199.72,
+          "ci95": 97.6
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.37,
+          "ci95": 0.02
+        },
+        "peak_rss_mb": {
+          "mean": 74.89,
+          "ci95": 0.02
+        },
+        "mean_live_workers": {
+          "mean": 13.0,
+          "ci95": 0.11
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 967.66,
+          "ci95": 8.16
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1192.46,
+          "ci95": 3.82
+        },
+        "wasm_share_pct": {
+          "mean": 100.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          634.99,
+          630.85,
+          621.08
+        ],
+        "per_seed_p95_ms": [
+          1158.65,
+          1116.57,
+          1123.5
+        ],
+        "per_seed_p99_ms": [
+          1232.39,
+          1213.14,
+          1195.32
+        ]
+      },
+      "all-container": {
+        "p50_ms": {
+          "mean": 456.24,
+          "ci95": 43.63
+        },
+        "p95_ms": {
+          "mean": 1075.78,
+          "ci95": 84.82
+        },
+        "p99_ms": {
+          "mean": 1196.07,
+          "ci95": 201.63
+        },
+        "cold_rate_pct": {
+          "mean": 36.27,
+          "ci95": 5.07
+        },
+        "cold_p50_ms": {
+          "mean": 970.86,
+          "ci95": 29.38
+        },
+        "cold_p99_ms": {
+          "mean": 1251.47,
+          "ci95": 296.9
+        },
+        "burst_p99_ms": {
+          "mean": 1212.3,
+          "ci95": 280.74
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.1
+        },
+        "mean_rss_mb": {
+          "mean": 76.76,
+          "ci95": 1.36
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 12.53,
+          "ci95": 0.49
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 948.01,
+          "ci95": 20.1
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1326.89,
+          "ci95": 176.58
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          476.46,
+          447.49,
+          444.77
+        ],
+        "per_seed_p95_ms": [
+          1115.16,
+          1057.69,
+          1054.48
+        ],
+        "per_seed_p99_ms": [
+          1286.86,
+          1130.54,
+          1170.8
+        ]
+      },
+      "all-container-musl": {
+        "p50_ms": {
+          "mean": 553.55,
+          "ci95": 63.76
+        },
+        "p95_ms": {
+          "mean": 1815.09,
+          "ci95": 377.67
+        },
+        "p99_ms": {
+          "mean": 1976.0,
+          "ci95": 363.37
+        },
+        "cold_rate_pct": {
+          "mean": 41.99,
+          "ci95": 5.41
+        },
+        "cold_p50_ms": {
+          "mean": 1503.95,
+          "ci95": 44.26
+        },
+        "cold_p99_ms": {
+          "mean": 2015.01,
+          "ci95": 384.61
+        },
+        "burst_p99_ms": {
+          "mean": 1988.28,
+          "ci95": 368.78
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 27.12,
+          "ci95": 0.08
+        },
+        "peak_rss_mb": {
+          "mean": 31.8,
+          "ci95": 0.05
+        },
+        "mean_live_workers": {
+          "mean": 13.6,
+          "ci95": 0.67
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 352.02,
+          "ci95": 15.84
+        },
+        "peak_pool_rss_mb": {
+          "mean": 451.11,
+          "ci95": 27.31
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          555.23,
+          578.34,
+          527.09
+        ],
+        "per_seed_p95_ms": [
+          1888.03,
+          1916.91,
+          1640.33
+        ],
+        "per_seed_p99_ms": [
+          2043.21,
+          2076.6,
+          1808.2
+        ]
+      },
+      "keep-warm-container": {
+        "p50_ms": {
+          "mean": 451.63,
+          "ci95": 15.57
+        },
+        "p95_ms": {
+          "mean": 1063.9,
+          "ci95": 27.61
+        },
+        "p99_ms": {
+          "mean": 1172.44,
+          "ci95": 76.62
+        },
+        "cold_rate_pct": {
+          "mean": 35.14,
+          "ci95": 1.76
+        },
+        "cold_p50_ms": {
+          "mean": 960.62,
+          "ci95": 19.21
+        },
+        "cold_p99_ms": {
+          "mean": 1234.64,
+          "ci95": 90.99
+        },
+        "burst_p99_ms": {
+          "mean": 1189.59,
+          "ci95": 163.09
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.1
+        },
+        "mean_rss_mb": {
+          "mean": 76.31,
+          "ci95": 1.77
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 12.7,
+          "ci95": 0.3
+        },
+        "max_live_workers": {
+          "mean": 16.0,
+          "ci95": 0.0
+        },
+        "mean_pool_rss_mb": {
+          "mean": 956.98,
+          "ci95": 11.09
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1385.19,
+          "ci95": 28.45
+        },
+        "wasm_share_pct": {
+          "mean": 0.0,
+          "ci95": 0.0
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          458.73,
+          449.31,
+          446.86
+        ],
+        "per_seed_p95_ms": [
+          1076.71,
+          1058.2,
+          1056.79
+        ],
+        "per_seed_p99_ms": [
+          1207.3,
+          1148.7,
+          1161.31
+        ]
+      },
+      "hybrid-no-ewma": {
+        "p50_ms": {
+          "mean": 449.24,
+          "ci95": 7.73
+        },
+        "p95_ms": {
+          "mean": 1155.8,
+          "ci95": 41.68
+        },
+        "p99_ms": {
+          "mean": 1297.16,
+          "ci95": 203.48
+        },
+        "cold_rate_pct": {
+          "mean": 29.33,
+          "ci95": 3.42
+        },
+        "cold_p50_ms": {
+          "mean": 1053.57,
+          "ci95": 10.16
+        },
+        "cold_p99_ms": {
+          "mean": 1381.49,
+          "ci95": 318.85
+        },
+        "burst_p99_ms": {
+          "mean": 1303.31,
+          "ci95": 230.74
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 68.5,
+          "ci95": 1.12
+        },
+        "peak_rss_mb": {
+          "mean": 92.83,
+          "ci95": 0.0
+        },
+        "mean_live_workers": {
+          "mean": 14.63,
+          "ci95": 0.39
+        },
+        "max_live_workers": {
+          "mean": 20.33,
+          "ci95": 1.43
+        },
+        "mean_pool_rss_mb": {
+          "mean": 998.04,
+          "ci95": 5.91
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1439.87,
+          "ci95": 133.65
+        },
+        "wasm_share_pct": {
+          "mean": 44.03,
+          "ci95": 0.38
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          446.45,
+          448.68,
+          452.6
+        ],
+        "per_seed_p95_ms": [
+          1173.53,
+          1153.7,
+          1140.17
+        ],
+        "per_seed_p99_ms": [
+          1389.73,
+          1234.05,
+          1267.71
+        ]
+      },
+      "hybrid-ewma": {
+        "p50_ms": {
+          "mean": 640.39,
+          "ci95": 21.22
+        },
+        "p95_ms": {
+          "mean": 1147.09,
+          "ci95": 42.05
+        },
+        "p99_ms": {
+          "mean": 1238.9,
+          "ci95": 36.22
+        },
+        "cold_rate_pct": {
+          "mean": 41.12,
+          "ci95": 5.05
+        },
+        "cold_p50_ms": {
+          "mean": 1023.11,
+          "ci95": 45.93
+        },
+        "cold_p99_ms": {
+          "mean": 1315.86,
+          "ci95": 83.27
+        },
+        "burst_p99_ms": {
+          "mean": 1247.8,
+          "ci95": 10.87
+        },
+        "throughput_rps": {
+          "mean": 3.35,
+          "ci95": 0.09
+        },
+        "mean_rss_mb": {
+          "mean": 74.39,
+          "ci95": 0.16
+        },
+        "peak_rss_mb": {
+          "mean": 92.07,
+          "ci95": 2.96
+        },
+        "mean_live_workers": {
+          "mean": 13.05,
+          "ci95": 0.09
+        },
+        "max_live_workers": {
+          "mean": 17.67,
+          "ci95": 1.43
+        },
+        "mean_pool_rss_mb": {
+          "mean": 979.28,
+          "ci95": 13.72
+        },
+        "peak_pool_rss_mb": {
+          "mean": 1336.59,
+          "ci95": 103.82
+        },
+        "wasm_share_pct": {
+          "mean": 99.17,
+          "ci95": 0.8
+        },
+        "n_seeds": 3,
+        "ci_method": "Student-t (df=2, alpha=0.05)",
+        "total_ok_requests": 2994,
+        "per_seed_p50_ms": [
+          648.17,
+          641.75,
+          631.25
+        ],
+        "per_seed_p95_ms": [
+          1159.75,
+          1153.65,
+          1127.86
+        ],
+        "per_seed_p99_ms": [
+          1222.76,
+          1251.11,
+          1242.84
+        ]
+      }
+    }
+  },
+  "ewma_sweep_400mb": {
+    "1.5": {
+      "p50_ms": {
+        "mean": 1009.34,
+        "ci95": 25.3
+      },
+      "p95_ms": {
+        "mean": 1243.55,
+        "ci95": 59.36
+      },
+      "p99_ms": {
+        "mean": 1349.95,
+        "ci95": 47.21
+      },
+      "cold_rate_pct": {
+        "mean": 71.94,
+        "ci95": 2.0
+      },
+      "cold_p50_ms": {
+        "mean": 1060.7,
+        "ci95": 28.65
+      },
+      "cold_p99_ms": {
+        "mean": 1375.63,
+        "ci95": 41.39
+      },
+      "burst_p99_ms": {
+        "mean": 1346.67,
+        "ci95": 100.14
+      },
+      "throughput_rps": {
+        "mean": 3.34,
+        "ci95": 0.09
+      },
+      "mean_rss_mb": {
+        "mean": 76.14,
+        "ci95": 0.61
+      },
+      "peak_rss_mb": {
+        "mean": 92.83,
+        "ci95": 0.0
+      },
+      "mean_live_workers": {
+        "mean": 6.18,
+        "ci95": 0.8
+      },
+      "max_live_workers": {
+        "mean": 14.0,
+        "ci95": 4.97
+      },
+      "mean_pool_rss_mb": {
+        "mean": 473.94,
+        "ci95": 56.56
+      },
+      "peak_pool_rss_mb": {
+        "mean": 1045.31,
+        "ci95": 355.64
+      },
+      "wasm_share_pct": {
+        "mean": 85.2,
+        "ci95": 3.48
+      },
+      "n_seeds": 3,
+      "ci_method": "Student-t (df=2, alpha=0.05)",
+      "total_ok_requests": 2994,
+      "per_seed_p50_ms": [
+        1021.1,
+        1003.32,
+        1003.6
+      ],
+      "per_seed_p95_ms": [
+        1264.76,
+        1248.23,
+        1217.66
+      ],
+      "per_seed_p99_ms": [
+        1371.89,
+        1339.38,
+        1338.58
+      ]
+    },
+    "3.5": {
+      "p50_ms": {
+        "mean": 998.34,
+        "ci95": 39.37
+      },
+      "p95_ms": {
+        "mean": 1218.71,
+        "ci95": 62.77
+      },
+      "p99_ms": {
+        "mean": 1321.31,
+        "ci95": 32.91
+      },
+      "cold_rate_pct": {
+        "mean": 70.41,
+        "ci95": 3.0
+      },
+      "cold_p50_ms": {
+        "mean": 1043.45,
+        "ci95": 36.89
+      },
+      "cold_p99_ms": {
+        "mean": 1347.27,
+        "ci95": 5.17
+      },
+      "burst_p99_ms": {
+        "mean": 1332.79,
+        "ci95": 9.9
+      },
+      "throughput_rps": {
+        "mean": 3.35,
+        "ci95": 0.09
+      },
+      "mean_rss_mb": {
+        "mean": 75.57,
+        "ci95": 0.43
+      },
+      "peak_rss_mb": {
+        "mean": 92.83,
+        "ci95": 0.0
+      },
+      "mean_live_workers": {
+        "mean": 6.22,
+        "ci95": 0.96
+      },
+      "max_live_workers": {
+        "mean": 14.67,
+        "ci95": 3.79
+      },
+      "mean_pool_rss_mb": {
+        "mean": 473.93,
+        "ci95": 67.77
+      },
+      "peak_pool_rss_mb": {
+        "mean": 1090.83,
+        "ci95": 283.07
+      },
+      "wasm_share_pct": {
+        "mean": 89.03,
+        "ci95": 5.59
+      },
+      "n_seeds": 3,
+      "ci_method": "Student-t (df=2, alpha=0.05)",
+      "total_ok_requests": 2994,
+      "per_seed_p50_ms": [
+        1016.64,
+        989.54,
+        988.85
+      ],
+      "per_seed_p95_ms": [
+        1247.76,
+        1206.6,
+        1201.78
+      ],
+      "per_seed_p99_ms": [
+        1335.3,
+        1308.95,
+        1319.69
+      ]
+    },
+    "5.0": {
+      "p50_ms": {
+        "mean": 1003.3,
+        "ci95": 23.04
+      },
+      "p95_ms": {
+        "mean": 1214.79,
+        "ci95": 38.98
+      },
+      "p99_ms": {
+        "mean": 1315.71,
+        "ci95": 155.46
+      },
+      "cold_rate_pct": {
+        "mean": 69.57,
+        "ci95": 3.24
+      },
+      "cold_p50_ms": {
+        "mean": 1051.96,
+        "ci95": 25.8
+      },
+      "cold_p99_ms": {
+        "mean": 1346.58,
+        "ci95": 196.3
+      },
+      "burst_p99_ms": {
+        "mean": 1330.81,
+        "ci95": 233.04
+      },
+      "throughput_rps": {
+        "mean": 3.35,
+        "ci95": 0.09
+      },
+      "mean_rss_mb": {
+        "mean": 75.21,
+        "ci95": 0.46
+      },
+      "peak_rss_mb": {
+        "mean": 92.83,
+        "ci95": 0.0
+      },
+      "mean_live_workers": {
+        "mean": 6.24,
+        "ci95": 0.98
+      },
+      "max_live_workers": {
+        "mean": 14.33,
+        "ci95": 5.74
+      },
+      "mean_pool_rss_mb": {
+        "mean": 473.06,
+        "ci95": 70.99
+      },
+      "peak_pool_rss_mb": {
+        "mean": 1083.8,
+        "ci95": 420.92
+      },
+      "wasm_share_pct": {
+        "mean": 91.87,
+        "ci95": 3.55
+      },
+      "n_seeds": 3,
+      "ci_method": "Student-t (df=2, alpha=0.05)",
+      "total_ok_requests": 2994,
+      "per_seed_p50_ms": [
+        1014.01,
+        998.03,
+        997.86
+      ],
+      "per_seed_p95_ms": [
+        1232.64,
+        1208.58,
+        1203.16
+      ],
+      "per_seed_p99_ms": [
+        1386.26,
+        1293.99,
+        1266.89
+      ]
+    }
+  }
+}
